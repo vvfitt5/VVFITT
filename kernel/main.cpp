@@ -61,8 +61,15 @@ extern "C" void kernel_main(u32 boot_magic, u32 boot_info_address) {
     report_status("ATA primary IDE disk: ", ata_ok);
     const bool vfs_ok = ata_ok && vfs_init();
     report_status("Persistent disk filesystem: ", vfs_ok);
+    if (vfs_ok) {
+        console_write(vfs_was_formatted_this_boot()
+            ? "VVFITT OS: formatted new disk volume\n"
+            : "VVFITT OS: mounted existing disk volume\n");
+    }
     const bool vfs_test_ok = vfs_ok && vfs_self_test();
     report_status("Persistent disk create/read/delete test: ", vfs_test_ok);
+    const bool vfs_data_test_ok = vfs_test_ok && vfs_persistence_test();
+    report_status("Persistent disk data readback test: ", vfs_data_test_ok);
 
     const bool interrupt_ok = interrupts_init() && interrupts_test();
     report_status("IDT/PIC/software interrupt: ", interrupt_ok);
@@ -97,7 +104,7 @@ extern "C" void kernel_main(u32 boot_magic, u32 boot_info_address) {
         console_write("VVFITT OS: framebuffer unavailable; using text shell\n");
     }
 
-    if (!(memory_ok && heap_test_ok && ata_ok && vfs_test_ok && interrupt_ok && pit_ok &&
+    if (!(memory_ok && heap_test_ok && ata_ok && vfs_data_test_ok && interrupt_ok && pit_ok &&
           keyboard_test_ok && tasks_ok && shell_ok)) {
         console_write("VVFITT OS: startup self-test failed\n");
         halt_forever();
