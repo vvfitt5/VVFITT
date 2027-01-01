@@ -19,8 +19,22 @@ VVFITT OS is an educational independent 32-bit x86 operating-system kernel writt
 
 Commands: `help`, `about`, `version`, `clear`, `mem`, `heap`, `uptime`, `tasks`, `echo TEXT`, `selftest`.
 
-## Build
+## Build and download
 
-Push to `main` or run the **Build VVFITT OS** workflow manually. A successful run uploads `VVFITT-OS-ISO` and `VVFITT-OS-QEMU-LOG`.
+Push to `main` or run the **Build VVFITT OS** workflow manually. A successful run uploads:
+
+- `VVFITT-OS-ISO` — bootable ISO by itself.
+- `VVFITT-OS-QEMU-LOG` — serial diagnostics from the CI boot test.
+- `VVFITT-OS-Windows-QEMU` — a Windows x64 portable package containing the ISO, QEMU runtime, and a one-click launcher.
+
+### Run on Windows without a USB drive
+
+1. Open the successful **Build VVFITT OS** run in the repository's Actions tab.
+2. Download the `VVFITT-OS-Windows-QEMU` artifact and extract the ZIP.
+3. Keep the extracted folder structure intact.
+4. Double-click `RUN-VVFITT.bat`.
+5. QEMU starts the included ISO using BIOS mode and 128 MB of guest RAM. Click inside the VM and type `help`.
+
+The Windows package uses QEMU software emulation. It does not install VVFITT OS or write to a physical disk. Follow the rules of any shared/public computer and do not bypass security or administrator restrictions.
 
 See [docs/BUILD.md](docs/BUILD.md) for build details and explicit limitations.
