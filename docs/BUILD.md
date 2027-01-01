@@ -2,39 +2,46 @@
 
 ## Current target
 
-The first milestones target **32-bit x86** and the **Multiboot2** boot protocol.
+The early milestones target 32-bit x86 and the Multiboot2 boot protocol.
 GRUB loads the freestanding C++ kernel and transfers control to its entry point.
 
 ## Source files
 
-- `boot/boot.S`: Multiboot2 header, stack allocation and entry-point assembly.
-- `kernel/main.cpp`: kernel entry point, VGA output and serial diagnostics.
-- `kernel/memory.hpp`: physical frame allocator interface.
-- `kernel/memory.cpp`: Multiboot2 memory map parser and 4 KiB physical frame allocator.
+- `boot/boot.S`: Multiboot2 header, stack allocation and kernel entry.
+- `kernel/main.cpp`: kernel entry, VGA output, COM1 diagnostics and subsystem tests.
+- `kernel/memory.hpp`, `kernel/memory.cpp`: Multiboot2 memory-map parser and 4 KiB physical frame allocator.
+- `kernel/interrupts.hpp`, `kernel/interrupts.cpp`: 256-entry IDT, PIC remapping/masking and software interrupt test.
+- `kernel/interrupts.S`: normalized x86 exception/interrupt entry stubs and common dispatcher.
 - `linker.ld`: kernel memory layout and exported kernel boundaries.
 - `iso/boot/grub/grub.cfg`: GRUB menu entry.
-- `.github/workflows/build.yml`: builds an ISO and boots it in QEMU.
+- `.github/workflows/build.yml`: builds an ISO, boots it in QEMU, and checks serial diagnostics.
 
-## Physical memory manager: current scope
+## Memory manager scope
 
-The allocator manages 4 KiB frames in the first 1 GiB of physical address space.
-It reads available RAM regions from the Multiboot2 memory-map tag, then reserves
-the first 1 MiB, the linked kernel image, and the Multiboot2 information block.
-A static bitmap tracks used and free frames. The QEMU workflow checks that the
-allocator initializes and that one frame can be allocated and returned.
-
-This is an early physical-frame allocator, not a complete virtual-memory system.
-Paging, heap allocation, memory protection, and out-of-memory policies are not
+The physical allocator manages 4 KiB frames within the first 1 GiB of physical
+address space. It reads available RAM regions from the Multiboot2 memory map,
+then reserves low memory, the kernel image and the Multiboot2 information block.
+Paging, a kernel heap, memory protection and out-of-memory policies are not
 implemented yet.
+
+## Interrupt system scope
+
+The kernel installs 256 32-bit interrupt gates using the code selector currently
+provided by GRUB. The legacy PIC is remapped to vectors 32-47 and all hardware
+IRQ lines remain masked. A software interrupt at vector 0x30 tests entry,
+dispatch and IRET return.
+
+Hardware interrupts are intentionally not enabled yet: timer and keyboard
+handlers, a kernel-owned GDT and safe IRQ enable/disable policy are future work.
 
 ## Build using GitHub Actions
 
-1. Open the repository's **Actions** tab.
-2. Select **Build VVFITT OS**.
-3. Select **Run workflow**, or push a commit to `main`.
-4. Wait for the workflow to complete successfully.
+1. Open the repository's Actions tab.
+2. Select Build VVFITT OS.
+3. Select Run workflow, or push a commit to main.
+4. Wait for the workflow to finish successfully.
 5. Download `VVFITT-OS-ISO` to obtain `VVFITT-OS.iso`.
-6. Download `VVFITT-OS-QEMU-LOG` to inspect the boot diagnostics.
+6. Download `VVFITT-OS-QEMU-LOG` for boot diagnostics.
 
-Test the ISO in QEMU before considering any physical hardware. Do not install
-this experimental kernel on a public or shared computer.
+Test the ISO in QEMU before considering physical hardware. Do not install this
+experimental kernel on a public or shared computer.

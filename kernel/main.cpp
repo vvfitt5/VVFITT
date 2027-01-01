@@ -1,9 +1,10 @@
 // VVFITT OS - kernel entry point.
 //
 // Freestanding 32-bit x86 C++ kernel loaded by GRUB through Multiboot2.
-// Writes startup information to VGA text memory and diagnostics to COM1.
+// Current milestones: VGA/serial output, physical frames, IDT and PIC setup.
 
 #include "memory.hpp"
+#include "interrupts.hpp"
 
 using u8 = unsigned char;
 using u16 = unsigned short;
@@ -57,15 +58,11 @@ void serial_write(const char* text) {
 void serial_write_u32(u32 value) {
     char digits[11];
     u32 count = 0;
-
     do {
         digits[count++] = static_cast<char>('0' + (value % 10));
         value /= 10;
     } while (value != 0 && count < sizeof(digits));
-
-    while (count > 0) {
-        serial_write_char(digits[--count]);
-    }
+    while (count > 0) serial_write_char(digits[--count]);
 }
 
 volatile u16* vga_buffer() {
@@ -81,11 +78,9 @@ void clear_screen() {
 
 void write_text(u32 row, u32 column, const char* text) {
     if (row >= VGA_HEIGHT || column >= VGA_WIDTH || text == nullptr) return;
-
     volatile u16* const vga = vga_buffer();
     u32 index = row * VGA_WIDTH + column;
     const u32 end = VGA_WIDTH * VGA_HEIGHT;
-
     while (*text != '\0' && index < end) {
         const u16 character = static_cast<unsigned char>(*text);
         vga[index++] = static_cast<u16>((VGA_ATTRIBUTE << 8) | character);
@@ -136,8 +131,15 @@ extern "C" void kernel_main(u32 boot_magic, u32 boot_info_address) {
         serial_write("VVFITT OS: ERROR - memory manager initialization failed\n");
     }
 
-    write_text(22, 4, "VVFITT OS - experimental development build");
+    if (interrupts_init() && interrupts_test()) {
+        write_text(15, 4, "Interrupt system: IDT/PIC test PASS");
+        serial_write("VVFITT OS: Software interrupt test passed\n");
+    } else {
+        write_text(15, 4, "Interrupt system: FAILED");
+        serial_write("VVFITT OS: ERROR - interrupt test failed\n");
+    }
 
+    write_text(22, 4, "VVFITT OS - experimental development build");
     for (;;) {
         __asm__ volatile ("hlt");
     }

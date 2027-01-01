@@ -6,7 +6,8 @@ CXXFLAGS := -m32 -std=c++17 -O2 -Wall -Wextra -Werror \
             -ffreestanding -fno-exceptions -fno-rtti -fno-stack-protector \
             -fno-pie -fno-pic -fno-builtin -fno-threadsafe-statics \
             -fno-use-cxa-atexit -fno-unwind-tables -fno-asynchronous-unwind-tables \
-            -mno-mmx -mno-sse -mno-sse2 -mno-80387
+            -mno-mmx -mno-sse -mno-sse2 -mno-80387 \
+            -mpreferred-stack-boundary=2 -mincoming-stack-boundary=2
 
 .PHONY: all clean iso
 all: build/kernel.elf
@@ -14,17 +15,23 @@ all: build/kernel.elf
 build:
 	mkdir -p build
 
-build/main.o: kernel/main.cpp kernel/memory.hpp | build
+build/main.o: kernel/main.cpp kernel/memory.hpp kernel/interrupts.hpp | build
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 build/memory.o: kernel/memory.cpp kernel/memory.hpp | build
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
+build/interrupts.o: kernel/interrupts.cpp kernel/interrupts.hpp | build
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
 build/boot.o: boot/boot.S | build
 	$(CC) -m32 -ffreestanding -fno-pie -fno-pic -c $< -o $@
 
-build/kernel.elf: build/boot.o build/main.o build/memory.o linker.ld
-	$(LD) -m elf_i386 -T linker.ld -nostdlib -o $@ build/boot.o build/main.o build/memory.o
+build/interrupts_stubs.o: kernel/interrupts.S | build
+	$(CC) -m32 -ffreestanding -fno-pie -fno-pic -c $< -o $@
+
+build/kernel.elf: build/boot.o build/interrupts_stubs.o build/main.o build/memory.o build/interrupts.o linker.ld
+	$(LD) -m elf_i386 -T linker.ld -nostdlib -o $@ build/boot.o build/interrupts_stubs.o build/main.o build/memory.o build/interrupts.o
 
 iso: build/kernel.elf
 	mkdir -p build/iso/boot/grub

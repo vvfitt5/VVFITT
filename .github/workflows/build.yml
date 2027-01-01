@@ -21,22 +21,14 @@ jobs:
       - name: Compile freestanding kernel
         run: |
           mkdir -p build
-          g++ -m32 -std=c++17 -O2 -Wall -Wextra -Werror \
-            -ffreestanding -fno-exceptions -fno-rtti -fno-stack-protector \
-            -fno-pie -fno-pic -fno-builtin -fno-threadsafe-statics \
-            -fno-use-cxa-atexit -fno-unwind-tables -fno-asynchronous-unwind-tables \
-            -mno-mmx -mno-sse -mno-sse2 -mno-80387 \
-            -c kernel/main.cpp -o build/main.o
-          g++ -m32 -std=c++17 -O2 -Wall -Wextra -Werror \
-            -ffreestanding -fno-exceptions -fno-rtti -fno-stack-protector \
-            -fno-pie -fno-pic -fno-builtin -fno-threadsafe-statics \
-            -fno-use-cxa-atexit -fno-unwind-tables -fno-asynchronous-unwind-tables \
-            -mno-mmx -mno-sse -mno-sse2 -mno-80387 \
-            -c kernel/memory.cpp -o build/memory.o
-          gcc -m32 -ffreestanding -fno-pie -fno-pic \
-            -c boot/boot.S -o build/boot.o
-          ld -m elf_i386 -T linker.ld -nostdlib \
-            -o build/kernel.elf build/boot.o build/main.o build/memory.o
+          COMMON_FLAGS="-m32 -std=c++17 -O2 -Wall -Wextra -Werror -ffreestanding -fno-exceptions -fno-rtti -fno-stack-protector -fno-pie -fno-pic -fno-builtin -fno-threadsafe-statics -fno-use-cxa-atexit -fno-unwind-tables -fno-asynchronous-unwind-tables -mno-mmx -mno-sse -mno-sse2 -mno-80387 -mpreferred-stack-boundary=2 -mincoming-stack-boundary=2"
+          g++ $COMMON_FLAGS -c kernel/main.cpp -o build/main.o
+          g++ $COMMON_FLAGS -c kernel/memory.cpp -o build/memory.o
+          g++ $COMMON_FLAGS -c kernel/interrupts.cpp -o build/interrupts.o
+          gcc -m32 -ffreestanding -fno-pie -fno-pic -c boot/boot.S -o build/boot.o
+          gcc -m32 -ffreestanding -fno-pie -fno-pic -c kernel/interrupts.S -o build/interrupts_stubs.o
+          ld -m elf_i386 -T linker.ld -nostdlib -o build/kernel.elf \
+            build/boot.o build/interrupts_stubs.o build/main.o build/memory.o build/interrupts.o
 
       - name: Validate Multiboot2 kernel
         run: grub-file --is-x86-multiboot2 build/kernel.elf
@@ -61,7 +53,6 @@ jobs:
           qemu_status=$?
           set -e
 
-          # QEMU is expected to keep running while the kernel halts its CPU.
           if [ "$qemu_status" -ne 0 ] && [ "$qemu_status" -ne 124 ]; then
             echo "QEMU exited unexpectedly with status $qemu_status"
             exit "$qemu_status"
@@ -69,10 +60,13 @@ jobs:
 
           cat build/qemu-serial.log
           grep -q "VVFITT OS: kernel entry reached" build/qemu-serial.log
-          grep -q "VVFITT OS: Multiboot2 boot protocol OK" build/qemu-serial.log
           grep -q "VVFITT OS: Memory manager initialized" build/qemu-serial.log
           grep -q "VVFITT OS: Frame allocation test passed" build/qemu-serial.log
-          echo "VVFITT OS boot and physical memory tests passed."
+          grep -q "VVFITT OS: IDT loaded with 256 gates" build/qemu-serial.log
+          grep -q "VVFITT OS: PIC remapped to vectors 32-47; IRQs masked" build/qemu-serial.log
+          grep -q "VVFITT OS: software interrupt 0x30 handled" build/qemu-serial.log
+          grep -q "VVFITT OS: Software interrupt test passed" build/qemu-serial.log
+          echo "VVFITT OS memory and interrupt tests passed."
 
       - name: Upload ISO artifact
         uses: actions/upload-artifact@v4

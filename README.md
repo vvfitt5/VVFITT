@@ -4,15 +4,14 @@ An independent educational operating-system project built from C, C++ and Assemb
 
 ## Current milestones
 
-1. **Bootable kernel skeleton** — Multiboot2 entry point, VGA text output and serial diagnostics.
-2. **Physical memory manager** — parses the Multiboot2 memory map and manages 4 KiB physical frames with a bitmap. QEMU checks one allocate/free cycle.
+1. **Bootable kernel** — Multiboot2 entry, VGA text output and serial diagnostics.
+2. **Physical memory manager** — parses the Multiboot2 memory map and manages 4 KiB physical frames.
+3. **Interrupt foundation** — installs a 256-entry IDT, remaps and masks the legacy PIC, and tests a software interrupt.
 
-## Build and test
+GitHub Actions builds a bootable ISO, starts it in QEMU, and checks the kernel's serial output.
 
-GitHub Actions builds a bootable ISO, starts it in QEMU, and verifies expected kernel messages.
-A successful workflow uploads:
-
+Artifacts:
 - `VVFITT-OS-ISO` — bootable ISO image.
-- `VVFITT-OS-QEMU-LOG` — serial boot diagnostics.
+- `VVFITT-OS-QEMU-LOG` — boot test diagnostics.
 
 See [docs/BUILD.md](docs/BUILD.md) for details and limitations.
