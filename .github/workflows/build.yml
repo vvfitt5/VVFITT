@@ -22,7 +22,7 @@ jobs:
         run: |
           mkdir -p build
           COMMON_FLAGS="-m32 -std=c++17 -O2 -Wall -Wextra -Werror -ffreestanding -fno-exceptions -fno-rtti -fno-stack-protector -fno-pie -fno-pic -fno-builtin -fno-threadsafe-statics -fno-use-cxa-atexit -fno-unwind-tables -fno-asynchronous-unwind-tables -mno-mmx -mno-sse -mno-sse2 -mno-80387 -mpreferred-stack-boundary=2 -mincoming-stack-boundary=2"
-          for source in main memory interrupts timer keyboard console heap tasks shell; do
+          for source in main memory interrupts timer keyboard mouse console graphics desktop heap tasks shell; do
             g++ $COMMON_FLAGS -c "kernel/$source.cpp" -o "build/$source.o"
           done
           gcc -m32 -ffreestanding -fno-pie -fno-pic -c boot/boot.S -o build/boot.o
@@ -69,8 +69,10 @@ jobs:
           grep -q "Shell command parser: PASS" build/qemu-serial.log
           grep -q "PIT IRQ and scheduler runtime test: PASS" build/qemu-serial.log
           grep -q "VVFITT OS: interactive kernel environment ready" build/qemu-serial.log
-          grep -q "VVFITT OS: shell ready" build/qemu-serial.log
-          echo "VVFITT OS 0.1 integrated kernel test passed."
+          grep -q "Multiboot2 framebuffer desktop: PASS" build/qemu-serial.log
+          grep -q "Desktop manager self-test: PASS" build/qemu-serial.log
+          grep -q "VVFITT OS: graphical desktop ready" build/qemu-serial.log
+          echo "VVFITT OS 0.3 graphical desktop test passed."
 
       - name: Upload bootable ISO
         uses: actions/upload-artifact@v4
@@ -164,7 +166,7 @@ jobs:
           2. Keep the qemu folder, VVFITT-OS.iso, and this launcher together.
           3. Double-click RUN-VVFITT.bat.
           4. The VVFITT OS virtual machine opens automatically.
-          5. Click inside the virtual machine and type: help
+          5. The graphical VVFITT desktop appears. Use the mouse or T/A/S/I shortcuts. Press Esc to return to the desktop.
 
           DEFAULTS
           - BIOS boot
