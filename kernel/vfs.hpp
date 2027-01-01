@@ -25,3 +25,5 @@ extern "C" bool vfs_read_text(u32 node, char* output, u32 capacity);
 extern "C" bool vfs_remove(u32 node);
 extern "C" u32 vfs_used_bytes();
 extern "C" bool vfs_self_test();
+extern "C" bool vfs_was_formatted_this_boot();
+extern "C" bool vfs_persistence_test();
