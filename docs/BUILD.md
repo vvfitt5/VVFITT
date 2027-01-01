@@ -38,7 +38,7 @@
 ### File Manager
 
 - Click a folder once to select it; click it again or press `Enter` to open it.
-- Click a text file to preview its contents.
+- Click a text file to preview its contents; press `E` to edit, type text and press `Enter` to save in RAM. Press `Esc` to cancel editing.
 - `N` creates a text file, `D` creates a folder, `X` deletes the selected file or empty folder, and `Backspace` moves to the parent folder.
 - The filesystem uses fixed-capacity RAM storage and resets after reboot.
 - `Esc`: return home from Terminal or cancel the active Arcade game.
