@@ -2,21 +2,23 @@
 
 VVFITT OS is an experimental independent 32-bit x86 operating-system kernel written in C++, C and Assembly.
 
-## Current milestone: 0.3.0-desktop-preview
+## Current milestone: 0.4.0-storage-preview
 
 The current build includes a real Multiboot2 linear framebuffer desktop preview:
 
 - Multiboot2 boot path with a requested 800x600x32 framebuffer
 - Framebuffer drawing primitives and a compact built-in bitmap font
 - Desktop home screen with app cards and a bottom dock
-- Windowed Terminal, Arcade, System Monitor and About apps
+- Windowed Terminal, Arcade, System Monitor, About, File Manager and Task Manager apps
 - PS/2 keyboard input and PS/2 mouse pointer/click handling in QEMU
 - Keyboard shortcuts to open applications
 - Number Hunt, dice and coin mini-games
 - Kernel memory, heap, timer and uptime telemetry
+- Fixed-capacity RAM filesystem with HOME, DOCS and SYSTEM folders, text-file preview, file/folder creation and deletion
+- Cooperative kernel service Task Manager showing service periods and run counts
 - Text-shell fallback if the bootloader does not provide a supported framebuffer
 
-The desktop is a kernel-mode graphical preview, not yet a general-purpose desktop operating system.
+The desktop is a kernel-mode graphical preview, not yet a general-purpose desktop operating system. The built-in filesystem stores data in RAM only; files and folders reset after reboot. The Task Manager reports cooperative kernel services, not isolated user processes.
 
 ## Desktop controls
 
@@ -29,7 +31,7 @@ The desktop is a kernel-mode graphical preview, not yet a general-purpose deskto
 
 ### Built-in Terminal commands
 
-`help`, `about`, `status`, `mem`, `heap`, `uptime`, `tasks`, `arcade`, `dice`, `coin`, `matrix`, `clear`, `echo TEXT`.
+`help`, `about`, `status`, `mem`, `heap`, `uptime`, `tasks`, `files`, `taskmgr`, `arcade`, `dice`, `coin`, `matrix`, `clear`, `echo TEXT`.
 
 ### Arcade
 
@@ -55,7 +57,7 @@ The Windows package uses QEMU software emulation and a virtual CD-ROM. It does n
 
 ## Important limitations
 
-This is not a production-ready operating system. It does not yet have a persistent disk driver/filesystem, user accounts, process isolation, paging/virtual memory, a full preemptive scheduler, TCP/IP networking, audio, USB, or a general-purpose graphics acceleration stack. The current desktop and apps execute inside the kernel and are not separate user-space processes.
+This is not a production-ready operating system. It does not yet have persistent disk storage or a disk controller driver; the RAM filesystem is reset at reboot. User accounts, process isolation, paging/virtual memory, real context-switching/preemptive scheduling, TCP/IP networking, audio, USB and a general-purpose graphics acceleration stack are also not implemented. The current desktop and apps execute inside the kernel and are not separate user-space processes.
 
 The graphical path depends on GRUB providing a supported 32-bit RGB framebuffer. The current mouse driver is a basic PS/2 three-byte packet driver intended for QEMU. The CI job verifies that the framebuffer desktop initializes and boots, but physical mouse interaction and broad real-hardware compatibility still require separate testing.
 
