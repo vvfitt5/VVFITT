@@ -29,8 +29,8 @@ jobs:
           gcc -m32 -ffreestanding -fno-pie -fno-pic -c kernel/interrupts.S -o build/interrupts_stubs.o
           ld -m elf_i386 -T linker.ld -nostdlib -o build/kernel.elf \
             build/boot.o build/interrupts_stubs.o build/main.o build/memory.o \
-            build/interrupts.o build/timer.o build/keyboard.o build/console.o \
-            build/heap.o build/tasks.o build/shell.o
+            build/interrupts.o build/timer.o build/keyboard.o build/mouse.o build/console.o \
+            build/graphics.o build/desktop.o build/heap.o build/tasks.o build/shell.o
 
       - name: Validate Multiboot2 kernel
         run: grub-file --is-x86-multiboot2 build/kernel.elf
@@ -47,7 +47,7 @@ jobs:
         run: |
           set +e
           timeout 8s qemu-system-i386 \
-            -machine pc -m 128M \
+            -machine pc -vga std -m 128M \
             -cdrom build/VVFITT-OS.iso -boot d \
             -display none -monitor none \
             -serial file:build/qemu-serial.log \
@@ -141,8 +141,8 @@ jobs:
               exit /b 1
           )
 
-          echo Starting VVFITT OS in QEMU...
-          echo BIOS mode - RAM 128 MB - Software emulation
+          echo Starting VVFITT OS Desktop Preview in QEMU...
+          echo BIOS mode - RAM 128 MB - VGA framebuffer - Software emulation
           echo Close the QEMU window to stop the virtual machine.
           pushd "%QEMU_DIR%"
           qemu-system-x86_64.exe -L "%QEMU_DIR%\share" -machine pc -accel tcg -m 128M -cdrom "%ISO%" -boot order=d -display gtk -no-reboot -no-shutdown
