@@ -22,7 +22,7 @@ jobs:
         run: |
           mkdir -p build
           COMMON_FLAGS="-m32 -std=c++17 -O2 -Wall -Wextra -Werror -ffreestanding -fno-exceptions -fno-rtti -fno-stack-protector -fno-pie -fno-pic -fno-builtin -fno-threadsafe-statics -fno-use-cxa-atexit -fno-unwind-tables -fno-asynchronous-unwind-tables -mno-mmx -mno-sse -mno-sse2 -mno-80387 -mpreferred-stack-boundary=2 -mincoming-stack-boundary=2"
-          for source in main memory interrupts timer keyboard mouse console graphics desktop heap tasks shell; do
+          for source in main memory interrupts timer keyboard mouse console graphics desktop heap tasks shell vfs; do
             g++ $COMMON_FLAGS -c "kernel/$source.cpp" -o "build/$source.o"
           done
           gcc -m32 -ffreestanding -fno-pie -fno-pic -c boot/boot.S -o build/boot.o
@@ -30,7 +30,7 @@ jobs:
           ld -m elf_i386 -T linker.ld -nostdlib -o build/kernel.elf \
             build/boot.o build/interrupts_stubs.o build/main.o build/memory.o \
             build/interrupts.o build/timer.o build/keyboard.o build/mouse.o build/console.o \
-            build/graphics.o build/desktop.o build/heap.o build/tasks.o build/shell.o
+            build/graphics.o build/desktop.o build/heap.o build/tasks.o build/shell.o build/vfs.o
 
       - name: Validate Multiboot2 kernel
         run: grub-file --is-x86-multiboot2 build/kernel.elf
@@ -64,6 +64,8 @@ jobs:
           grep -q "VVFITT OS: Multiboot2 boot protocol OK" build/qemu-serial.log
           grep -q "Physical memory manager: PASS" build/qemu-serial.log
           grep -q "Kernel heap allocate/free/coalesce test: PASS" build/qemu-serial.log
+          grep -q "RAM filesystem initialization: PASS" build/qemu-serial.log
+          grep -q "RAM filesystem create/read/delete test: PASS" build/qemu-serial.log
           grep -q "IDT/PIC/software interrupt: PASS" build/qemu-serial.log
           grep -q "Keyboard scan-code translation test: PASS" build/qemu-serial.log
           grep -q "Shell command parser: PASS" build/qemu-serial.log
