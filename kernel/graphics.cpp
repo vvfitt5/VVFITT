@@ -1,6 +1,5 @@
 // VVFITT OS - Multiboot2 linear framebuffer and tiny built-in bitmap font.
 using u8 = unsigned char;
-using u16 = unsigned short;
 using u32 = unsigned int;
 using u64 = unsigned long long;
 
