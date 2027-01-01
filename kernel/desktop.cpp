@@ -5,12 +5,13 @@
 #include "heap.hpp"
 #include "timer.hpp"
 #include "tasks.hpp"
+#include "vfs.hpp"
 
 using u8 = unsigned char;
 using u32 = unsigned int;
 
 namespace {
-enum App { APP_HOME, APP_TERMINAL, APP_ARCADE, APP_SYSTEM, APP_ABOUT };
+enum App { APP_HOME, APP_TERMINAL, APP_ARCADE, APP_SYSTEM, APP_ABOUT, APP_FILES, APP_TASKS };
 enum Game { GAME_NONE, GAME_GUESS, GAME_DICE, GAME_COIN, GAME_MATRIX };
 
 App active_app = APP_HOME;
@@ -44,6 +45,9 @@ u32 guess_input_len = 0;
 u32 guess_secret = 0;
 u32 guess_tries = 0;
 u32 random_state = 0xA53C9E71u;
+u32 file_current_dir = 0;
+u32 file_selected_node = VFS_INVALID_NODE;
+char file_message[72] = "RAM STORAGE READY";
 
 void copy_text(char* dst, u32 cap, const char* src) {
     if (cap == 0) return;
@@ -120,7 +124,8 @@ void terminal_execute() {
     terminal_add(terminal_input);
     if (equal_text(terminal_input, "help")) {
         terminal_add("HELP ABOUT STATUS MEM HEAP UPTIME");
-        terminal_add("TASKS ARCADE DICE COIN MATRIX CLEAR");
+        terminal_add("TASKS TASKMGR FILES ARCADE DICE COIN");
+        terminal_add("MATRIX CLEAR ECHO TEXT");
         terminal_add("Use the dock to switch apps.");
     } else if (equal_text(terminal_input, "about")) {
         terminal_add("VVFITT OS 0.3 DESKTOP PREVIEW");
@@ -143,6 +148,12 @@ void terminal_execute() {
     } else if (equal_text(terminal_input, "arcade")) {
         terminal_add("OPENING VVFITT ARCADE...");
         active_app = APP_ARCADE;
+    } else if (equal_text(terminal_input, "files")) {
+        terminal_add("OPENING RAM FILE MANAGER...");
+        active_app = APP_FILES;
+    } else if (equal_text(terminal_input, "taskmgr")) {
+        terminal_add("OPENING KERNEL TASK MANAGER...");
+        active_app = APP_TASKS;
     } else if (equal_text(terminal_input, "dice")) {
         const u32 a = 1u + random_next() % 6u;
         const u32 b = 1u + random_next() % 6u;
@@ -192,12 +203,11 @@ void draw_window_shell(const char* title) {
 
 void draw_home() {
     gfx_clear(BG);
-    // Soft diagonal bands make the desktop feel less like a diagnostic screen.
     for (u32 y = 40; y < screen_h; y += 80)
         gfx_rect(0, static_cast<int>(y), static_cast<int>(screen_w), 1, 0x15263Du);
     gfx_rect(0, 0, static_cast<int>(screen_w), 38, PANEL_DARK);
     gfx_text(22, 15, "VVFITT OS", ACCENT, 1);
-    gfx_text(142, 15, "DESKTOP PREVIEW 0.3", MUTED, 1);
+    gfx_text(142, 15, "DESKTOP 0.4 STORAGE PREVIEW", MUTED, 1);
     gfx_text(static_cast<int>(screen_w) - 178, 15, "SYSTEM ONLINE", ACCENT2, 1);
 
     gfx_text(38, 76, "WELCOME TO VVFITT", WHITE, 2);
@@ -205,27 +215,31 @@ void draw_home() {
 
     const int gap = 14;
     const int left = 30;
-    const int card_w = (static_cast<int>(screen_w) - 2 * left - 3 * gap) / 4;
-    const int card_y = 150;
-    const int card_h = 150;
-    draw_card(left, card_y, card_w, card_h, "TERMINAL", "COMMAND CENTER", "T", 0x236A8Bu);
-    draw_card(left + card_w + gap, card_y, card_w, card_h, "ARCADE", "BUILT IN GAMES", "A", 0x347B66u);
-    draw_card(left + 2 * (card_w + gap), card_y, card_w, card_h, "SYSTEM", "LIVE MONITOR", "S", 0x6A5B9Au);
-    draw_card(left + 3 * (card_w + gap), card_y, card_w, card_h, "ABOUT", "VVFITT PROJECT", "i", 0x8A6940u);
+    const int card_w = (static_cast<int>(screen_w) - 2 * left - 2 * gap) / 3;
+    const int card_h = 122;
+    const int top_y = 145, bottom_y = 280;
+    draw_card(left, top_y, card_w, card_h, "TERMINAL", "COMMAND CENTER", "T", 0x236A8Bu);
+    draw_card(left + card_w + gap, top_y, card_w, card_h, "ARCADE", "BUILT IN GAMES", "A", 0x347B66u);
+    draw_card(left + 2 * (card_w + gap), top_y, card_w, card_h, "FILES", "RAM FILE MANAGER", "F", 0x387A9Au);
+    draw_card(left, bottom_y, card_w, card_h, "SYSTEM", "LIVE MONITOR", "S", 0x6A5B9Au);
+    draw_card(left + card_w + gap, bottom_y, card_w, card_h, "TASK MANAGER", "KERNEL SERVICES", "M", 0x8A6940u);
+    draw_card(left + 2 * (card_w + gap), bottom_y, card_w, card_h, "ABOUT", "VVFITT PROJECT", "i", 0x536B85u);
 
-    gfx_text(38, 350, "QUICK START", ACCENT, 1);
-    gfx_text(38, 374, "CLICK AN APP ABOVE OR USE KEYBOARD SHORTCUTS", WHITE, 1);
-    gfx_text(38, 398, "T  TERMINAL       A  ARCADE       S  SYSTEM       I  ABOUT", MUTED, 1);
+    gfx_text(38, 420, "QUICK START", ACCENT, 1);
+    gfx_text(38, 442, "F FILES   T TERMINAL   A ARCADE   M TASKS   S SYSTEM   I ABOUT", WHITE, 1);
+    gfx_text(38, 462, "RAM FILES RESET WHEN THE VIRTUAL MACHINE REBOOTS", MUTED, 1);
 
     const int dock_y = static_cast<int>(screen_h) - 50;
     gfx_rect(0, dock_y, static_cast<int>(screen_w), 50, PANEL_DARK);
     gfx_rect(0, dock_y, static_cast<int>(screen_w), 1, BORDER);
-    gfx_text(22, dock_y + 20, "START", ACCENT, 1);
-    gfx_text(116, dock_y + 20, "TERMINAL", WHITE, 1);
-    gfx_text(235, dock_y + 20, "ARCADE", WHITE, 1);
-    gfx_text(330, dock_y + 20, "SYSTEM", WHITE, 1);
-    gfx_text(430, dock_y + 20, "ABOUT", WHITE, 1);
-    gfx_text(static_cast<int>(screen_w) - 150, dock_y + 20, "VVFITT OS 0.3", MUTED, 1);
+    gfx_text(18, dock_y + 20, "HOME", ACCENT, 1);
+    gfx_text(82, dock_y + 20, "FILES", WHITE, 1);
+    gfx_text(150, dock_y + 20, "TERM", WHITE, 1);
+    gfx_text(218, dock_y + 20, "ARCADE", WHITE, 1);
+    gfx_text(310, dock_y + 20, "TASKS", WHITE, 1);
+    gfx_text(385, dock_y + 20, "SYSTEM", WHITE, 1);
+    gfx_text(480, dock_y + 20, "ABOUT", WHITE, 1);
+    gfx_text(static_cast<int>(screen_w) - 130, dock_y + 20, "VVFITT 0.4", MUTED, 1);
 }
 
 void draw_terminal() {
@@ -308,6 +322,196 @@ void draw_about() {
     gfx_text(x, y + 340, "EXPERIMENTAL: NOT FOR BARE-METAL INSTALLATION", RED, 1);
 }
 
+void draw_small_button(int x, int y, int width, const char* label, u32 fill) {
+    gfx_rect(x, y, width, 22, BORDER);
+    gfx_rect(x + 1, y + 1, width - 2, 20, fill);
+    gfx_text(x + 6, y + 8, label, WHITE, 1);
+}
+
+void create_file_item(bool directory) {
+    for (u32 n = 1; n <= 9; ++n) {
+        char name[24] = {};
+        copy_text(name, sizeof(name), directory ? "FOLDER" : "NEW");
+        append_number(name, sizeof(name), n);
+        if (!directory) {
+            u32 used = 0; while (used + 1 < sizeof(name) && name[used]) ++used;
+            const char extension[] = ".TXT";
+            for (u32 i = 0; extension[i] && used + 1 < sizeof(name); ++i) name[used++] = extension[i];
+            name[used] = '\0';
+        }
+        u32 created = VFS_INVALID_NODE;
+        const bool ok = directory
+            ? vfs_create_directory(file_current_dir, name, &created)
+            : vfs_create_file(file_current_dir, name, &created);
+        if (ok) {
+            file_selected_node = created;
+            copy_text(file_message, sizeof(file_message), directory ? "FOLDER CREATED" : "FILE CREATED");
+            return;
+        }
+    }
+    copy_text(file_message, sizeof(file_message), "NAME USED OR STORAGE FULL");
+}
+
+void draw_files() {
+    draw_window_shell("VVFITT FILE MANAGER");
+    const int x = win_x() + 16, y = win_y() + 48;
+    gfx_text(x, y, "LOCATION:", MUTED, 1);
+    gfx_text(x + 66, y, vfs_name(file_current_dir), ACCENT, 1);
+    gfx_text(x + 220, y, "RAM ONLY / NOT SAVED AFTER REBOOT", YELLOW, 1);
+
+    const int toolbar_y = y + 20;
+    draw_small_button(x, toolbar_y, 48, "UP", 0x294563u);
+    draw_small_button(x + 54, toolbar_y, 78, "NEW FILE", 0x236A8Bu);
+    draw_small_button(x + 138, toolbar_y, 78, "NEW DIR", 0x347B66u);
+    draw_small_button(x + 222, toolbar_y, 72, "DELETE", 0x75404Au);
+
+    const int panel_y = y + 50;
+    gfx_rect(x, panel_y, 302, win_h() - 66, BORDER);
+    gfx_rect(x + 1, panel_y + 1, 300, win_h() - 68, PANEL_DARK);
+    gfx_text(x + 10, panel_y + 10, "NAME", ACCENT2, 1);
+    const u32 count = vfs_child_count(file_current_dir);
+    for (u32 i = 0; i < count && i < 9; ++i) {
+        const u32 node = vfs_child_at(file_current_dir, i);
+        const int row_y = panel_y + 28 + static_cast<int>(i) * 30;
+        if (node == file_selected_node) gfx_rect(x + 4, row_y - 4, 294, 26, 0x294563u);
+        gfx_text(x + 10, row_y, vfs_is_directory(node) ? "[DIR]" : "[FILE]",
+                 vfs_is_directory(node) ? ACCENT2 : MUTED, 1);
+        gfx_text(x + 48, row_y, vfs_name(node), WHITE, 1);
+    }
+    if (count == 0) gfx_text(x + 10, panel_y + 38, "FOLDER IS EMPTY", MUTED, 1);
+
+    const int preview_x = x + 314;
+    const int preview_w = win_w() - 346;
+    gfx_rect(preview_x, panel_y, preview_w, win_h() - 66, BORDER);
+    gfx_rect(preview_x + 1, panel_y + 1, preview_w - 2, win_h() - 68, PANEL_DARK);
+    gfx_text(preview_x + 10, panel_y + 10, "PREVIEW", ACCENT2, 1);
+    if (file_selected_node == VFS_INVALID_NODE) {
+        gfx_text(preview_x + 10, panel_y + 40, "SELECT A FILE TO VIEW", MUTED, 1);
+        gfx_text(preview_x + 10, panel_y + 60, "CLICK A FOLDER TO OPEN IT", MUTED, 1);
+    } else if (vfs_is_directory(file_selected_node)) {
+        gfx_text(preview_x + 10, panel_y + 40, "FOLDER", ACCENT, 1);
+        gfx_text(preview_x + 10, panel_y + 60, vfs_name(file_selected_node), WHITE, 1);
+    } else {
+        gfx_text(preview_x + 10, panel_y + 32, vfs_name(file_selected_node), WHITE, 1);
+        gfx_text(preview_x + 10, panel_y + 52, "TEXT FILE", MUTED, 1);
+        const char* content = vfs_data(file_selected_node);
+        u32 offset = 0;
+        for (u32 row = 0; row < 9 && content[offset]; ++row) {
+            char line[48] = {};
+            u32 length = 0;
+            while (content[offset] && content[offset] != '\n' && length + 1 < sizeof(line))
+                line[length++] = content[offset++];
+            if (content[offset] == '\n') ++offset;
+            line[length] = '\0';
+            gfx_text(preview_x + 10, panel_y + 78 + static_cast<int>(row) * 18, line, WHITE, 1);
+        }
+    }
+    gfx_text(x, win_y() + win_h() - 26, file_message, YELLOW, 1);
+    gfx_text(x + 280, win_y() + win_h() - 26, "N NEW  D FOLDER  X DELETE  BACKSPACE UP", MUTED, 1);
+}
+
+void draw_tasks() {
+    draw_window_shell("VVFITT TASK MANAGER");
+    const int x = win_x() + 24, y = win_y() + 62;
+    gfx_text(x, y, "KERNEL SERVICE SCHEDULER", ACCENT2, 1);
+    gfx_text(x, y + 26, "UPTIME SECONDS", MUTED, 1);
+    char uptime[20] = {};
+    append_number(uptime, sizeof(uptime), tasks_uptime_seconds());
+    gfx_text(x + 150, y + 26, uptime, WHITE, 1);
+    gfx_text(x, y + 54, "REGISTERED SERVICES", MUTED, 1);
+    char total[12] = {};
+    append_number(total, sizeof(total), tasks_count());
+    gfx_text(x + 150, y + 54, total, ACCENT, 1);
+    gfx_rect(x, y + 82, win_w() - 48, 1, BORDER);
+    gfx_text(x, y + 98, "SERVICE", ACCENT2, 1);
+    gfx_text(x + 230, y + 98, "PERIOD TICKS", ACCENT2, 1);
+    gfx_text(x + 390, y + 98, "RUN COUNT", ACCENT2, 1);
+    for (u32 i = 0; i < tasks_count() && i < 8; ++i) {
+        char name[32] = {};
+        char period[16] = {};
+        char runs[16] = {};
+        u32 period_ticks = 0, run_count = 0;
+        if (!tasks_get_info(i, name, sizeof(name), &period_ticks, &run_count)) continue;
+        append_number(period, sizeof(period), period_ticks);
+        append_number(runs, sizeof(runs), run_count);
+        const int row_y = y + 126 + static_cast<int>(i) * 30;
+        gfx_text(x, row_y, name, WHITE, 1);
+        gfx_text(x + 230, row_y, period, WHITE, 1);
+        gfx_text(x + 390, row_y, runs, ACCENT, 1);
+    }
+    gfx_text(x, y + 220, "MODE: COOPERATIVE KERNEL SERVICES", YELLOW, 1);
+    gfx_text(x, y + 244, "NO USER-PROCESS OR STACK CONTEXT SWITCHING YET", MUTED, 1);
+    gfx_text(x, y + 280, "TICK SOURCE: PIT APPROXIMATELY 100 HZ", MUTED, 1);
+}
+
+void file_manager_click(int x, int y) {
+    const int base_x = win_x() + 16;
+    const int toolbar_y = win_y() + 68;
+    if (y >= toolbar_y && y < toolbar_y + 24) {
+        if (x >= base_x && x < base_x + 48) {
+            if (file_current_dir != vfs_root()) {
+                file_current_dir = vfs_parent(file_current_dir);
+                file_selected_node = VFS_INVALID_NODE;
+                copy_text(file_message, sizeof(file_message), "PARENT FOLDER");
+            }
+        } else if (x >= base_x + 54 && x < base_x + 132) {
+            create_file_item(false);
+        } else if (x >= base_x + 138 && x < base_x + 216) {
+            create_file_item(true);
+        } else if (x >= base_x + 222 && x < base_x + 294) {
+            if (file_selected_node != VFS_INVALID_NODE && vfs_remove(file_selected_node)) {
+                file_selected_node = VFS_INVALID_NODE;
+                copy_text(file_message, sizeof(file_message), "ITEM DELETED");
+            } else {
+                copy_text(file_message, sizeof(file_message), "SELECT A FILE OR EMPTY FOLDER");
+            }
+        }
+        dirty = true;
+        return;
+    }
+
+    const int list_top = win_y() + 126;
+    if (x >= base_x && x < base_x + 302 && y >= list_top) {
+        const u32 row = static_cast<u32>((y - list_top) / 30);
+        const u32 node = vfs_child_at(file_current_dir, row);
+        if (node != VFS_INVALID_NODE) {
+            if (vfs_is_directory(node)) {
+                file_current_dir = node;
+                file_selected_node = VFS_INVALID_NODE;
+                copy_text(file_message, sizeof(file_message), "FOLDER OPENED");
+            } else {
+                file_selected_node = node;
+                copy_text(file_message, sizeof(file_message), "FILE SELECTED - CONTENT PREVIEW");
+            }
+        }
+        dirty = true;
+    }
+}
+
+void file_manager_key(char key) {
+    if (key == 27) { open_app(APP_HOME); return; }
+    if (key == '\b') {
+        if (file_current_dir != vfs_root()) file_current_dir = vfs_parent(file_current_dir);
+        file_selected_node = VFS_INVALID_NODE;
+        dirty = true;
+    } else if (key == 'n' || key == 'N') {
+        create_file_item(false); dirty = true;
+    } else if (key == 'd' || key == 'D') {
+        create_file_item(true); dirty = true;
+    } else if (key == 'x' || key == 'X') {
+        if (file_selected_node != VFS_INVALID_NODE && vfs_remove(file_selected_node)) {
+            file_selected_node = VFS_INVALID_NODE;
+            copy_text(file_message, sizeof(file_message), "ITEM DELETED");
+        }
+        dirty = true;
+    } else if (key == '\n' && file_selected_node != VFS_INVALID_NODE &&
+               vfs_is_directory(file_selected_node)) {
+        file_current_dir = file_selected_node;
+        file_selected_node = VFS_INVALID_NODE;
+        dirty = true;
+    }
+}
+
 constexpr int POINTER_WIDTH = 9;
 constexpr int POINTER_HEIGHT = 14;
 u32 pointer_background[POINTER_WIDTH * POINTER_HEIGHT];
@@ -353,7 +557,9 @@ void draw_desktop() {
     else if (active_app == APP_TERMINAL) draw_terminal();
     else if (active_app == APP_ARCADE) draw_arcade();
     else if (active_app == APP_SYSTEM) draw_system();
-    else draw_about();
+    else if (active_app == APP_ABOUT) draw_about();
+    else if (active_app == APP_FILES) draw_files();
+    else if (active_app == APP_TASKS) draw_tasks();
     pointer_visible = false;
     draw_pointer_saved();
     dirty = false;
@@ -368,6 +574,11 @@ void open_app(App app) {
         terminal_add("TYPE HELP TO SEE COMMANDS.");
     }
     if (app == APP_ARCADE) copy_text(arcade_message, sizeof(arcade_message), "CHOOSE A GAME TO BEGIN");
+    if (app == APP_FILES) {
+        if (file_current_dir == VFS_INVALID_NODE) file_current_dir = vfs_root();
+        file_selected_node = VFS_INVALID_NODE;
+        copy_text(file_message, sizeof(file_message), "RAM STORAGE READY");
+    }
 }
 
 bool in_rect(int x, int y, int rx, int ry, int rw, int rh) {
@@ -442,28 +653,35 @@ void guess_submit() {
 void handle_click(int x, int y) {
     if (active_app == APP_HOME) {
         const int left = 30, gap = 14;
-        const int card_w = (static_cast<int>(screen_w) - 60 - 3 * gap) / 4;
-        const int card_y = 150;
-        if (in_rect(x, y, left, card_y, card_w, 150)) open_app(APP_TERMINAL);
-        else if (in_rect(x, y, left + card_w + gap, card_y, card_w, 150)) open_app(APP_ARCADE);
-        else if (in_rect(x, y, left + 2 * (card_w + gap), card_y, card_w, 150)) open_app(APP_SYSTEM);
-        else if (in_rect(x, y, left + 3 * (card_w + gap), card_y, card_w, 150)) open_app(APP_ABOUT);
+        const int card_w = (static_cast<int>(screen_w) - 60 - 2 * gap) / 3;
+        const int card_h = 122;
+        const int top_y = 145, bottom_y = 280;
+        if (in_rect(x, y, left, top_y, card_w, card_h)) open_app(APP_TERMINAL);
+        else if (in_rect(x, y, left + card_w + gap, top_y, card_w, card_h)) open_app(APP_ARCADE);
+        else if (in_rect(x, y, left + 2 * (card_w + gap), top_y, card_w, card_h)) open_app(APP_FILES);
+        else if (in_rect(x, y, left, bottom_y, card_w, card_h)) open_app(APP_SYSTEM);
+        else if (in_rect(x, y, left + card_w + gap, bottom_y, card_w, card_h)) open_app(APP_TASKS);
+        else if (in_rect(x, y, left + 2 * (card_w + gap), bottom_y, card_w, card_h)) open_app(APP_ABOUT);
     } else {
         const int x0 = win_x(), y0 = win_y(), w = win_w();
         if (in_rect(x, y, x0 + w - 34, y0 + 3, 30, 28)) {
             open_app(APP_HOME);
         } else if (active_app == APP_ARCADE) {
             arcade_click(x, y);
+        } else if (active_app == APP_FILES) {
+            file_manager_click(x, y);
         }
     }
-    // Dock shortcuts.
+
     const int dock_y = static_cast<int>(screen_h) - 50;
     if (y >= dock_y) {
-        if (x < 100) open_app(APP_HOME);
-        else if (x < 220) open_app(APP_TERMINAL);
-        else if (x < 315) open_app(APP_ARCADE);
-        else if (x < 415) open_app(APP_SYSTEM);
-        else if (x < 510) open_app(APP_ABOUT);
+        if (x < 70) open_app(APP_HOME);
+        else if (x < 145) open_app(APP_FILES);
+        else if (x < 213) open_app(APP_TERMINAL);
+        else if (x < 300) open_app(APP_ARCADE);
+        else if (x < 375) open_app(APP_TASKS);
+        else if (x < 470) open_app(APP_SYSTEM);
+        else if (x < 560) open_app(APP_ABOUT);
     }
     dirty = true;
 }
@@ -507,6 +725,8 @@ extern "C" bool desktop_init(u32 multiboot_info) {
     last_second = 0;
     active_app = APP_HOME;
     active_game = GAME_NONE;
+    file_current_dir = vfs_root();
+    file_selected_node = VFS_INVALID_NODE;
     terminal_count = 0;
     terminal_input_len = 0;
     terminal_input[0] = '\0';
@@ -531,11 +751,17 @@ extern "C" void desktop_handle_key(char key) {
         arcade_key(key);
         return;
     }
+    if (active_app == APP_FILES) {
+        file_manager_key(key);
+        return;
+    }
     if (key == 27) { open_app(APP_HOME); return; }
     if (key == 't' || key == 'T') open_app(APP_TERMINAL);
     else if (key == 'a' || key == 'A') open_app(APP_ARCADE);
     else if (key == 's' || key == 'S') open_app(APP_SYSTEM);
     else if (key == 'i' || key == 'I') open_app(APP_ABOUT);
+    else if (key == 'f' || key == 'F') open_app(APP_FILES);
+    else if (key == 'm' || key == 'M') open_app(APP_TASKS);
     else if (key == '\n') open_app(APP_HOME);
 }
 
