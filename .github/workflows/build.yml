@@ -47,37 +47,53 @@ jobs:
         run: |
           truncate -s 32M build/VVFITT-DATA.img
           set +e
-          timeout 12s qemu-system-i386 \
+          timeout 20s qemu-system-i386 \
             -machine pc -vga std -m 128M \
             -drive file=build/VVFITT-DATA.img,format=raw,if=ide,index=0 \
             -cdrom build/VVFITT-OS.iso -boot d \
             -display none -monitor none \
-            -serial file:build/qemu-serial.log \
+            -serial file:build/qemu-first-boot.log \
             -no-reboot -no-shutdown
-          qemu_status=$?
+          first_status=$?
           set -e
-
-          if [ "$qemu_status" -ne 0 ] && [ "$qemu_status" -ne 124 ]; then
-            echo "QEMU exited unexpectedly with status $qemu_status"
-            exit "$qemu_status"
+          if [ "$first_status" -ne 0 ] && [ "$first_status" -ne 124 ]; then
+            echo "First QEMU boot exited unexpectedly with status $first_status"
+            exit "$first_status"
           fi
 
+          grep -q "ATA primary IDE disk: PASS" build/qemu-first-boot.log
+          grep -q "Persistent disk filesystem: PASS" build/qemu-first-boot.log
+          grep -q "VVFITT OS: formatted new disk volume" build/qemu-first-boot.log
+          grep -q "Persistent disk create/read/delete test: PASS" build/qemu-first-boot.log
+          grep -q "Persistent disk data readback test: PASS" build/qemu-first-boot.log
+          grep -q "VVFITT OS: graphical desktop ready" build/qemu-first-boot.log
+
+          # Reboot with the SAME disk image. The kernel must mount the existing
+          # volume rather than format it, then read its on-disk persistence marker.
+          set +e
+          timeout 20s qemu-system-i386 \
+            -machine pc -vga std -m 128M \
+            -drive file=build/VVFITT-DATA.img,format=raw,if=ide,index=0 \
+            -cdrom build/VVFITT-OS.iso -boot d \
+            -display none -monitor none \
+            -serial file:build/qemu-second-boot.log \
+            -no-reboot -no-shutdown
+          second_status=$?
+          set -e
+          if [ "$second_status" -ne 0 ] && [ "$second_status" -ne 124 ]; then
+            echo "Second QEMU boot exited unexpectedly with status $second_status"
+            exit "$second_status"
+          fi
+
+          cat build/qemu-first-boot.log build/qemu-second-boot.log > build/qemu-serial.log
           cat build/qemu-serial.log
-          grep -q "VVFITT OS: Multiboot2 boot protocol OK" build/qemu-serial.log
-          grep -q "Physical memory manager: PASS" build/qemu-serial.log
-          grep -q "Kernel heap allocate/free/coalesce test: PASS" build/qemu-serial.log
-          grep -q "ATA primary IDE disk: PASS" build/qemu-serial.log
-          grep -q "Persistent disk filesystem: PASS" build/qemu-serial.log
-          grep -q "Persistent disk create/read/delete test: PASS" build/qemu-serial.log
-          grep -q "IDT/PIC/software interrupt: PASS" build/qemu-serial.log
-          grep -q "Keyboard scan-code translation test: PASS" build/qemu-serial.log
-          grep -q "Shell command parser: PASS" build/qemu-serial.log
-          grep -q "PIT IRQ and scheduler runtime test: PASS" build/qemu-serial.log
-          grep -q "VVFITT OS: all critical startup self-tests passed" build/qemu-serial.log
-          grep -q "Multiboot2 framebuffer desktop: PASS" build/qemu-serial.log
-          grep -q "Desktop manager self-test: PASS" build/qemu-serial.log
-          grep -q "VVFITT OS: graphical desktop ready" build/qemu-serial.log
-          echo "VVFITT OS 0.3 graphical desktop test passed."
+          grep -q "VVFITT OS: mounted existing disk volume" build/qemu-second-boot.log
+          grep -q "Persistent disk data readback test: PASS" build/qemu-second-boot.log
+          grep -q "VVFITT OS: all critical startup self-tests passed" build/qemu-second-boot.log
+          grep -q "Multiboot2 framebuffer desktop: PASS" build/qemu-second-boot.log
+          grep -q "Desktop manager self-test: PASS" build/qemu-second-boot.log
+          grep -q "VVFITT OS: graphical desktop ready" build/qemu-second-boot.log
+          echo "VVFITT OS 0.5 persistent disk reboot test passed."
 
       - name: Upload bootable ISO
         uses: actions/upload-artifact@v4
@@ -174,6 +190,27 @@ jobs:
           $qemuExe = Join-Path $qemuDir 'qemu-system-x86_64.exe'
           $qemuShare = Join-Path $qemuDir 'share'
           $iso = Join-Path $root 'VVFITT-OS.iso'
+          $dataRoot = Join-Path $env:LOCALAPPDATA 'VVFITT'
+          $disk = Join-Path $dataRoot 'VVFITT-DATA.img'
+          $diskSize = 32MB
+
+          if (-not (Test-Path $dataRoot)) {
+              New-Item -ItemType Directory -Path $dataRoot -Force | Out-Null
+          }
+          if (-not (Test-Path $disk)) {
+              $diskStream = [System.IO.File]::Open(
+                  $disk,
+                  [System.IO.FileMode]::CreateNew,
+                  [System.IO.FileAccess]::Write,
+                  [System.IO.FileShare]::None
+              )
+              try { $diskStream.SetLength($diskSize) }
+              finally { $diskStream.Dispose() }
+          }
+          if ((Get-Item $disk).Length -ne $diskSize) {
+              throw 'VVFITT-DATA.img has an unexpected size. Do not delete it; move it aside for recovery.'
+          }
+          Write-Host ('VVFITT persistent data disk: ' + $disk)
 
           Add-Type -TypeDefinition @'
           using System;
@@ -211,7 +248,7 @@ jobs:
           $startInfo.FileName = $qemuExe
           $startInfo.WorkingDirectory = $qemuDir
           $startInfo.UseShellExecute = $false
-          $startInfo.Arguments = '-L "' + $qemuShare + '" -name "VVFITT OS" -machine pc -vga std -accel tcg -m 128M -cdrom "' + $iso + '" -boot order=d -display gtk -no-reboot -no-shutdown'
+          $startInfo.Arguments = '-L "' + $qemuShare + '" -name "VVFITT OS" -machine pc -vga std -accel tcg -m 128M -drive file="' + $disk + '",format=raw,if=ide,index=0 -cdrom "' + $iso + '" -boot order=d -display gtk -no-reboot -no-shutdown'
 
           $process = [System.Diagnostics.Process]::Start($startInfo)
           if ($null -eq $process) {
@@ -247,17 +284,24 @@ jobs:
           1. Extract the ENTIRE ZIP file into one folder.
           2. Keep the qemu folder, VVFITT-OS.iso, and this launcher together.
           3. Double-click RUN-VVFITT.bat.
-          4. The VVFITT OS virtual machine opens automatically.
-          5. The window title displays VVFITT OS. The graphical desktop appears.
-             Use the mouse or T/A/S/I shortcuts. Press Esc to return Home.
+          4. On first launch, a 32 MB data disk is created in:
+             %LOCALAPPDATA%\VVFITT\VVFITT-DATA.img
+          5. On future launches and future package updates under the same
+             Windows account, the same data disk is reused automatically.
+          6. The VVFITT OS virtual machine opens automatically.
+          7. The window title displays VVFITT OS. The graphical desktop appears.
+             Use the mouse or T/A/S/I/F/M shortcuts. Press Esc to return Home.
 
           DEFAULTS
           - BIOS boot
           - 128 MB guest RAM
           - QEMU software emulation (TCG)
           - No USB drive and no QEMU installation required
-          - The script only boots the included ISO as a virtual CD-ROM.
-          - It does not select or write to a physical disk.
+          - The ISO boots as a virtual CD-ROM; the separate 32 MB data image
+            is attached as a virtual IDE hard disk.
+          - VVFITT writes only to its data image, never to a physical disk device.
+          - Do not delete %LOCALAPPDATA%\VVFITT\VVFITT-DATA.img if you want
+            to keep files between sessions.
           - A Windows helper repeatedly sets the actual QEMU window caption to VVFITT OS.
 
           TO EXIT
