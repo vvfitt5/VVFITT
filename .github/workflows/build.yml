@@ -190,12 +190,23 @@ jobs:
           $qemuExe = Join-Path $qemuDir 'qemu-system-x86_64.exe'
           $qemuShare = Join-Path $qemuDir 'share'
           $iso = Join-Path $root 'VVFITT-OS.iso'
-          $dataRoot = Join-Path $env:LOCALAPPDATA 'VVFITT'
+          $dataRoot = Join-Path $root 'data'
           $disk = Join-Path $dataRoot 'VVFITT-DATA.img'
+          $legacyDataRoot = Join-Path $env:LOCALAPPDATA 'VVFITT'
+          $legacyDisk = Join-Path $legacyDataRoot 'VVFITT-DATA.img'
           $diskSize = 32MB
 
+          # Keep the virtual disk beside the portable launcher so the whole folder can
+          # be copied to another PC. Migrate the older per-user disk once when present.
           if (-not (Test-Path $dataRoot)) {
               New-Item -ItemType Directory -Path $dataRoot -Force | Out-Null
+          }
+          if (-not (Test-Path $disk) -and (Test-Path $legacyDisk)) {
+              if ((Get-Item $legacyDisk).Length -ne $diskSize) {
+                  throw 'The older VVFITT data disk has an unexpected size. It was not changed.'
+              }
+              Copy-Item -LiteralPath $legacyDisk -Destination $disk
+              Write-Host 'Migrated the previous VVFITT data disk into this portable folder.'
           }
           if (-not (Test-Path $disk)) {
               $diskStream = [System.IO.File]::Open(
@@ -210,7 +221,7 @@ jobs:
           if ((Get-Item $disk).Length -ne $diskSize) {
               throw 'VVFITT-DATA.img has an unexpected size. Do not delete it; move it aside for recovery.'
           }
-          Write-Host ('VVFITT persistent data disk: ' + $disk)
+          Write-Host ('VVFITT portable data disk: ' + $disk)
 
           Add-Type -TypeDefinition @'
           using System;
@@ -284,11 +295,16 @@ jobs:
           1. Extract the ENTIRE ZIP file into one folder.
           2. Keep the qemu folder, VVFITT-OS.iso, and this launcher together.
           3. Double-click RUN-VVFITT.bat.
-          4. On first launch, a 32 MB data disk is created in:
-             %LOCALAPPDATA%\VVFITT\VVFITT-DATA.img
-          5. On future launches and future package updates under the same
-             Windows account, the same data disk is reused automatically.
-          6. The VVFITT OS virtual machine opens automatically.
+          4. On first launch, a 32 MB data disk is created beside this launcher:
+             data\VVFITT-DATA.img
+          5. The data disk stays inside this extracted package folder. Close
+             VVFITT OS, then copy the ENTIRE folder (including data) to another
+             PC to carry your files with you.
+          6. If an older disk exists at %LOCALAPPDATA%\VVFITT\VVFITT-DATA.img,
+             the launcher copies it into data\ automatically on first launch.
+          7. A freshly downloaded ZIP starts with an empty disk unless you copy
+             your existing data\VVFITT-DATA.img into its data folder.
+          8. Do not run two copies of VVFITT against the same disk image at once.
           7. The window title displays VVFITT OS. The graphical desktop appears.
              Use the mouse or T/A/S/I/F/M shortcuts. Press Esc to return Home.
 
