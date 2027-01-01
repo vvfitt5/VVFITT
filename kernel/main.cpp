@@ -122,18 +122,12 @@ extern "C" void kernel_main(u32 boot_magic, u32 boot_info_address) {
     for (;;) {
         tasks_run_ready();
         char key = 0;
-        if (keyboard_read_char(&key)) {
+        const bool have_key = keyboard_read_char(&key);
+        if (have_key) {
             if (desktop_ok) desktop_handle_key(key);
             else shell_handle_char(key);
         }
         if (desktop_ok) desktop_update();
-        if (!keyboard_read_char(&key)) {
-            __asm__ volatile ("hlt");
-        } else {
-            // Preserve a key read only if an interrupt arrived between the
-            // first read and HLT; process it on the next loop iteration.
-            if (desktop_ok) desktop_handle_key(key);
-            else shell_handle_char(key);
-        }
+        if (!have_key) __asm__ volatile ("hlt");
     }
 }
