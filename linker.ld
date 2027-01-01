@@ -1,12 +1,12 @@
 /* VVFITT OS kernel linker script.
- * The kernel is loaded at 1 MiB. Keep the Multiboot2 header
- * near the beginning of the ELF image so GRUB can find it.
+ * The kernel is loaded at 1 MiB. Keep Multiboot2 metadata near the start.
  */
 ENTRY(_start)
 
 SECTIONS
 {
     . = 1M;
+    __kernel_start = .;
 
     .multiboot ALIGN(8) :
     {
@@ -33,6 +33,9 @@ SECTIONS
         *(COMMON)
         *(.bss .bss.*)
     }
+
+    . = ALIGN(4K);
+    __kernel_end = .;
 
     /DISCARD/ :
     {

@@ -2,34 +2,39 @@
 
 ## Current target
 
-The first milestone targets **32-bit x86** and uses the **Multiboot2** boot protocol.
-GRUB is the bootloader; it loads the kernel ELF file and transfers control to its
-entry point. This is an educational kernel skeleton, not a general-purpose OS yet.
+The first milestones target **32-bit x86** and the **Multiboot2** boot protocol.
+GRUB loads the freestanding C++ kernel and transfers control to its entry point.
 
 ## Source files
 
 - `boot/boot.S`: Multiboot2 header, stack allocation and entry-point assembly.
-- `kernel/main.cpp`: freestanding C++ kernel and VGA text output.
-- `linker.ld`: places the kernel at 1 MiB and keeps the Multiboot2 header first.
+- `kernel/main.cpp`: kernel entry point, VGA output and serial diagnostics.
+- `kernel/memory.hpp`: physical frame allocator interface.
+- `kernel/memory.cpp`: Multiboot2 memory map parser and 4 KiB physical frame allocator.
+- `linker.ld`: kernel memory layout and exported kernel boundaries.
 - `iso/boot/grub/grub.cfg`: GRUB menu entry.
-- `.github/workflows/build.yml`: builds an ISO on GitHub Actions.
+- `.github/workflows/build.yml`: builds an ISO and boots it in QEMU.
+
+## Physical memory manager: current scope
+
+The allocator manages 4 KiB frames in the first 1 GiB of physical address space.
+It reads available RAM regions from the Multiboot2 memory-map tag, then reserves
+the first 1 MiB, the linked kernel image, and the Multiboot2 information block.
+A static bitmap tracks used and free frames. The QEMU workflow checks that the
+allocator initializes and that one frame can be allocated and returned.
+
+This is an early physical-frame allocator, not a complete virtual-memory system.
+Paging, heap allocation, memory protection, and out-of-memory policies are not
+implemented yet.
 
 ## Build using GitHub Actions
 
 1. Open the repository's **Actions** tab.
 2. Select **Build VVFITT OS**.
-3. Select **Run workflow** (or push a commit to `main`).
-4. Wait for the workflow to finish.
-5. Open the successful run and download the `VVFITT-OS-ISO` artifact.
-6. Unzip the artifact to obtain `VVFITT-OS.iso`.
+3. Select **Run workflow**, or push a commit to `main`.
+4. Wait for the workflow to complete successfully.
+5. Download `VVFITT-OS-ISO` to obtain `VVFITT-OS.iso`.
+6. Download `VVFITT-OS-QEMU-LOG` to inspect the boot diagnostics.
 
-Test the ISO in QEMU before considering any physical hardware.
-
-## Current limitations
-
-This milestone uses an existing GRUB bootloader and legacy VGA text output.
-It does not install itself or replace the host operating system. It currently
-does not implement memory management, GDT/IDT setup, interrupt handling,
-device drivers, storage, a filesystem, networking, users, or security services.
-
-Do not install this experimental kernel on a public or shared computer.
+Test the ISO in QEMU before considering any physical hardware. Do not install
+this experimental kernel on a public or shared computer.

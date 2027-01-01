@@ -14,14 +14,17 @@ all: build/kernel.elf
 build:
 	mkdir -p build
 
-build/main.o: kernel/main.cpp | build
+build/main.o: kernel/main.cpp kernel/memory.hpp | build
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+build/memory.o: kernel/memory.cpp kernel/memory.hpp | build
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 build/boot.o: boot/boot.S | build
 	$(CC) -m32 -ffreestanding -fno-pie -fno-pic -c $< -o $@
 
-build/kernel.elf: build/boot.o build/main.o linker.ld
-	$(LD) -m elf_i386 -T linker.ld -nostdlib -o $@ build/boot.o build/main.o
+build/kernel.elf: build/boot.o build/main.o build/memory.o linker.ld
+	$(LD) -m elf_i386 -T linker.ld -nostdlib -o $@ build/boot.o build/main.o build/memory.o
 
 iso: build/kernel.elf
 	mkdir -p build/iso/boot/grub
