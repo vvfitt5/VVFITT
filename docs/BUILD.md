@@ -1,10 +1,11 @@
-# VVFITT OS 0.1 - build and test
+# VVFITT OS 0.2 - build, test and arcade
 
 ## Current platform
 
 - 32-bit x86 protected-mode kernel
 - GRUB with Multiboot2 boot protocol
 - VGA text console and COM1 serial diagnostics
+- Interactive kernel shell and built-in arcade
 - QEMU system test in GitHub Actions
 
 ## Integrated kernel modules
@@ -17,13 +18,19 @@
 - `kernel/timer.cpp`: PIT channel 0 at approximately 100 Hz.
 - `kernel/keyboard.cpp`: basic PS/2 set-1 scan-code translation and ring buffer.
 - `kernel/tasks.cpp`: cooperative scheduler for short kernel services such as uptime and heartbeat.
-- `kernel/console.cpp`: scrolling VGA text console mirrored to COM1 serial.
-- `kernel/shell.cpp`: interactive command shell.
+- `kernel/console.cpp`: scrolling VGA text console mirrored to COM1.
+- `kernel/shell.cpp`: interactive kernel shell, system dashboard and VVFITT Arcade mini-games.
 - `.github/workflows/build.yml`: builds an ISO, boots it in QEMU, checks serial diagnostics, and packages a Windows x64 QEMU runner.
 
-## Shell commands
+## Shell and arcade commands
 
-- `help` — list commands.
+- `help` — list all commands.
+- `arcade` / `games` — show the built-in arcade menu.
+- `guess` — number hunt: guess a number from 1 to 50 in six attempts; enter `quit` to exit.
+- `dice` — roll two six-sided dice.
+- `coin` — flip heads or tails.
+- `matrix` — show a retro Matrix-style terminal screen.
+- `status` — show kernel version, memory, heap, uptime, timer ticks and cooperative service counters.
 - `about` — system information.
 - `version` — kernel version.
 - `clear` — clear the screen.
@@ -32,7 +39,9 @@
 - `uptime` — system uptime.
 - `tasks` — cooperative kernel service statistics.
 - `echo TEXT` — print text.
-- `selftest` — run heap allocation/free checks.
+- `selftest` — run heap and shell parser checks.
+
+The mini-game pseudo-random generator is for entertainment only and is not cryptographically secure.
 
 ## Windows portable QEMU package
 
@@ -56,6 +65,6 @@ The heap is a fixed 64 KiB region and cannot grow. The keyboard driver handles c
 
 ## Build
 
-GitHub Actions compiles the kernel, validates the Multiboot2 header, creates `VVFITT-OS.iso`, boots it in Linux QEMU and checks subsystem self-tests. The Windows packaging job then builds the portable x64 runner using a pinned upstream QEMU runtime revision.
+GitHub Actions compiles the kernel, validates the Multiboot2 header, creates `VVFITT-OS.iso`, boots it in Linux QEMU and checks startup self-tests. The Windows packaging job then builds the portable x64 runner using a pinned upstream QEMU runtime revision.
 
 Always test in QEMU first. Do not install this experimental kernel on a shared/public computer or overwrite a computer's boot drive.
