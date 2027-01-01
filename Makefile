@@ -15,13 +15,19 @@ all: build/kernel.elf
 build:
 	mkdir -p build
 
-build/main.o: kernel/main.cpp kernel/memory.hpp kernel/interrupts.hpp | build
+build/main.o: kernel/main.cpp kernel/memory.hpp kernel/interrupts.hpp kernel/timer.hpp kernel/keyboard.hpp | build
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 build/memory.o: kernel/memory.cpp kernel/memory.hpp | build
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-build/interrupts.o: kernel/interrupts.cpp kernel/interrupts.hpp | build
+build/interrupts.o: kernel/interrupts.cpp kernel/interrupts.hpp kernel/timer.hpp kernel/keyboard.hpp | build
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+build/timer.o: kernel/timer.cpp kernel/timer.hpp | build
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+build/keyboard.o: kernel/keyboard.cpp kernel/keyboard.hpp | build
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 build/boot.o: boot/boot.S | build
@@ -30,8 +36,8 @@ build/boot.o: boot/boot.S | build
 build/interrupts_stubs.o: kernel/interrupts.S | build
 	$(CC) -m32 -ffreestanding -fno-pie -fno-pic -c $< -o $@
 
-build/kernel.elf: build/boot.o build/interrupts_stubs.o build/main.o build/memory.o build/interrupts.o linker.ld
-	$(LD) -m elf_i386 -T linker.ld -nostdlib -o $@ build/boot.o build/interrupts_stubs.o build/main.o build/memory.o build/interrupts.o
+build/kernel.elf: build/boot.o build/interrupts_stubs.o build/main.o build/memory.o build/interrupts.o build/timer.o build/keyboard.o linker.ld
+	$(LD) -m elf_i386 -T linker.ld -nostdlib -o $@ build/boot.o build/interrupts_stubs.o build/main.o build/memory.o build/interrupts.o build/timer.o build/keyboard.o
 
 iso: build/kernel.elf
 	mkdir -p build/iso/boot/grub

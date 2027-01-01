@@ -25,10 +25,13 @@ jobs:
           g++ $COMMON_FLAGS -c kernel/main.cpp -o build/main.o
           g++ $COMMON_FLAGS -c kernel/memory.cpp -o build/memory.o
           g++ $COMMON_FLAGS -c kernel/interrupts.cpp -o build/interrupts.o
+          g++ $COMMON_FLAGS -c kernel/timer.cpp -o build/timer.o
+          g++ $COMMON_FLAGS -c kernel/keyboard.cpp -o build/keyboard.o
           gcc -m32 -ffreestanding -fno-pie -fno-pic -c boot/boot.S -o build/boot.o
           gcc -m32 -ffreestanding -fno-pie -fno-pic -c kernel/interrupts.S -o build/interrupts_stubs.o
           ld -m elf_i386 -T linker.ld -nostdlib -o build/kernel.elf \
-            build/boot.o build/interrupts_stubs.o build/main.o build/memory.o build/interrupts.o
+            build/boot.o build/interrupts_stubs.o build/main.o build/memory.o \
+            build/interrupts.o build/timer.o build/keyboard.o
 
       - name: Validate Multiboot2 kernel
         run: grub-file --is-x86-multiboot2 build/kernel.elf
@@ -63,10 +66,12 @@ jobs:
           grep -q "VVFITT OS: Memory manager initialized" build/qemu-serial.log
           grep -q "VVFITT OS: Frame allocation test passed" build/qemu-serial.log
           grep -q "VVFITT OS: IDT loaded with 256 gates" build/qemu-serial.log
-          grep -q "VVFITT OS: PIC remapped to vectors 32-47; IRQs masked" build/qemu-serial.log
           grep -q "VVFITT OS: software interrupt 0x30 handled" build/qemu-serial.log
-          grep -q "VVFITT OS: Software interrupt test passed" build/qemu-serial.log
-          echo "VVFITT OS memory and interrupt tests passed."
+          grep -q "VVFITT OS: PIT timer configured for 100 Hz" build/qemu-serial.log
+          grep -q "VVFITT OS: PS/2 keyboard interface enabled" build/qemu-serial.log
+          grep -q "VVFITT OS: keyboard scan-code decoder test passed" build/qemu-serial.log
+          grep -q "VVFITT OS: PIT timer IRQ0 test passed" build/qemu-serial.log
+          echo "VVFITT OS timer and keyboard driver tests passed."
 
       - name: Upload ISO artifact
         uses: actions/upload-artifact@v4

@@ -1,18 +1,17 @@
 // VVFITT OS - Interrupt Descriptor Table and legacy PIC setup.
 //
-// This milestone installs all 256 IDT gates, remaps the PIC away from CPU
-// exception vectors, and keeps hardware IRQ lines masked. A software
-// interrupt (vector 0x30) exercises the assembly entry/return path.
-// Hardware IRQs are NOT enabled until dedicated device handlers exist.
+// Installs all 256 IDT gates, remaps the PIC, and initially masks all hardware
+// IRQs. Once the PIT and PS/2 keyboard handlers are ready, only IRQ0 and IRQ1
+// are unmasked. Other hardware IRQ lines remain disabled.
 
 #include "interrupts.hpp"
+#include "timer.hpp"
+#include "keyboard.hpp"
 
 using u8 = unsigned char;
 using u16 = unsigned short;
 using u32 = unsigned int;
 
-// This symbol is defined by kernel/interrupts.S. Keep it at global scope
-// with C linkage so the linker resolves the exact Assembly symbol name.
 extern "C" void* isr_stub_table[256];
 
 namespace {
@@ -66,8 +65,6 @@ void io_wait() {
 }
 
 void pic_remap_and_mask() {
-    // Remap master/slave PIC vectors, then mask every hardware IRQ until
-    // device-specific interrupt handlers have been implemented.
     outb(0x20, 0x11); io_wait();
     outb(0xA0, 0x11); io_wait();
     outb(0x21, 0x20); io_wait();
@@ -77,6 +74,7 @@ void pic_remap_and_mask() {
     outb(0x21, 0x01); io_wait();
     outb(0xA1, 0x01); io_wait();
 
+    // Keep every hardware interrupt masked until its driver is initialized.
     outb(0x21, 0xFF);
     outb(0xA1, 0xFF);
 }
@@ -104,6 +102,14 @@ void serial_write(const char* text) {
         outb(COM1, static_cast<u8>(*text++));
     }
 }
+
+void send_pic_eoi(u32 vector) {
+    // Slave PIC interrupts require an EOI to both slave and master.
+    if (vector >= 40 && vector <= 47) {
+        outb(0xA0, 0x20);
+    }
+    outb(0x20, 0x20);
+}
 } // namespace
 
 extern "C" bool interrupts_init() {
@@ -129,6 +135,17 @@ extern "C" bool interrupts_init() {
     return true;
 }
 
+extern "C" void interrupts_enable_timer_keyboard() {
+    // IRQ0 (PIT) and IRQ1 (PS/2 keyboard) only. Mask all other IRQs.
+    outb(0x21, 0xFC);
+    outb(0xA1, 0xFF);
+    serial_write("VVFITT OS: PIC enabled IRQ0 timer and IRQ1 keyboard\n");
+}
+
+extern "C" void interrupts_enable_cpu() {
+    __asm__ volatile ("sti");
+}
+
 extern "C" void interrupt_dispatch(InterruptFrame* frame) {
     if (frame == nullptr) {
         serial_write("VVFITT OS: ERROR - null interrupt frame\n");
@@ -143,11 +160,20 @@ extern "C" void interrupt_dispatch(InterruptFrame* frame) {
         return;
     }
 
+    if (frame->vector == 32) {
+        timer_interrupt_handler();
+        send_pic_eoi(frame->vector);
+        return;
+    }
+
+    if (frame->vector == 33) {
+        keyboard_interrupt_handler();
+        send_pic_eoi(frame->vector);
+        return;
+    }
+
     if (frame->vector >= 32 && frame->vector <= 47) {
-        if (frame->vector >= 40) {
-            outb(0xA0, 0x20);
-        }
-        outb(0x20, 0x20);
+        send_pic_eoi(frame->vector);
     }
 
     serial_write("VVFITT OS: FATAL - unexpected interrupt or exception\n");
