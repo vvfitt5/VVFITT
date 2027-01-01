@@ -1,14 +1,12 @@
-// VVFITT OS - integrated kernel entry point.
-//
-// This is an early freestanding 32-bit x86 kernel. It combines physical
-// frames, a small heap, IDT/PIC, PIT, PS/2 keyboard, cooperative kernel
-// services, and a VGA/serial command shell.
-
+// VVFITT OS - graphical desktop kernel entry point.
 #include "memory.hpp"
 #include "interrupts.hpp"
 #include "timer.hpp"
 #include "keyboard.hpp"
+#include "mouse.hpp"
 #include "console.hpp"
+#include "graphics.hpp"
+#include "desktop.hpp"
 #include "heap.hpp"
 #include "tasks.hpp"
 #include "shell.hpp"
@@ -21,10 +19,12 @@ extern "C" u8 __kernel_end;
 
 namespace {
 constexpr u32 MULTIBOOT2_BOOT_MAGIC = 0x36D76289u;
-
 void report_status(const char* name, bool ok) {
     console_write(name);
     console_write(ok ? "PASS\n" : "FAIL\n");
+}
+void halt_forever() {
+    for (;;) __asm__ volatile ("cli; hlt");
 }
 } // namespace
 
@@ -32,14 +32,10 @@ extern "C" void kernel_main(u32 boot_magic, u32 boot_info_address) {
     console_init();
     console_write("VVFITT OS: kernel entry reached\n");
     console_write("VVFITT OS: COM1 serial console ready\n");
-
     if (boot_magic != MULTIBOOT2_BOOT_MAGIC) {
         console_write("VVFITT OS: fatal - invalid Multiboot2 boot magic\n");
-        for (;;) {
-            __asm__ volatile ("cli; hlt");
-        }
+        halt_forever();
     }
-
     console_write("VVFITT OS: Multiboot2 boot protocol OK\n");
 
     const bool memory_ok = memory_init(
@@ -70,58 +66,74 @@ extern "C" void kernel_main(u32 boot_magic, u32 boot_info_address) {
     const bool keyboard_test_ok = keyboard_ok && keyboard_test();
     report_status("Keyboard scan-code translation test: ", keyboard_test_ok);
 
+    const bool mouse_ok = mouse_init();
+    report_status("PS/2 mouse initialization: ", mouse_ok);
+
     const bool tasks_ok = tasks_init() && tasks_self_test();
     report_status("Cooperative kernel services: ", tasks_ok);
 
     const bool shell_ok = shell_self_test();
     report_status("Shell command parser: ", shell_ok);
 
-    if (!(memory_ok && heap_test_ok && interrupt_ok && pit_ok &&
-          keyboard_test_ok && tasks_ok && shell_ok)) {
-        console_write("VVFITT OS: startup self-test failed; interrupts remain disabled\n");
-        for (;;) {
-            __asm__ volatile ("cli; hlt");
-        }
+    const bool desktop_ok = desktop_init(boot_info_address);
+    report_status("Multiboot2 framebuffer desktop: ", desktop_ok);
+    if (desktop_ok) {
+        report_status("Desktop manager self-test: ", desktop_self_test());
+        console_write("VVFITT OS: framebuffer resolution ");
+        console_write_u32(graphics_width());
+        console_write("x");
+        console_write_u32(graphics_height());
+        console_write("\n");
+    } else {
+        console_write("VVFITT OS: framebuffer unavailable; using text shell\n");
     }
 
-    console_write("VVFITT OS: all startup self-tests passed\n");
+    if (!(memory_ok && heap_test_ok && interrupt_ok && pit_ok &&
+          keyboard_test_ok && tasks_ok && shell_ok)) {
+        console_write("VVFITT OS: startup self-test failed\n");
+        halt_forever();
+    }
+    console_write("VVFITT OS: all critical startup self-tests passed\n");
 
-    // Enable only the PIT timer and PS/2 keyboard IRQs, after both drivers
-    // and the interrupt dispatcher have been initialized.
-    interrupts_enable_timer_keyboard();
+    interrupts_enable_timer_keyboard_mouse(mouse_ok);
     interrupts_enable_cpu();
 
-    // Prove that timer interrupts are arriving and cooperative services run.
+    // Verify real PIT IRQs and cooperative service dispatch before showing UI.
     while (timer_get_ticks() < 120) {
         tasks_run_ready();
         __asm__ volatile ("hlt");
     }
     tasks_run_ready();
 
-    const bool runtime_ok =
-        timer_get_ticks() >= 120 &&
-        tasks_uptime_seconds() >= 1 &&
-        tasks_total_runs() > 0;
-
+    const bool runtime_ok = timer_get_ticks() >= 120 &&
+                            tasks_uptime_seconds() >= 1 &&
+                            tasks_total_runs() > 0;
     report_status("PIT IRQ and scheduler runtime test: ", runtime_ok);
-    if (!runtime_ok) {
-        console_write("VVFITT OS: runtime self-test failed\n");
-        for (;;) {
-            __asm__ volatile ("cli; hlt");
-        }
-    }
+    if (!runtime_ok) halt_forever();
 
-    console_write("VVFITT OS: interactive kernel environment ready\n");
-    shell_init();
+    if (desktop_ok) {
+        desktop_start();
+        console_write("VVFITT OS: graphical desktop ready\n");
+    } else {
+        shell_init();
+        console_write("VVFITT OS: shell ready\n");
+    }
 
     for (;;) {
         tasks_run_ready();
-
         char key = 0;
         if (keyboard_read_char(&key)) {
-            shell_handle_char(key);
-        } else {
+            if (desktop_ok) desktop_handle_key(key);
+            else shell_handle_char(key);
+        }
+        if (desktop_ok) desktop_update();
+        if (!keyboard_read_char(&key)) {
             __asm__ volatile ("hlt");
+        } else {
+            // Preserve a key read only if an interrupt arrived between the
+            // first read and HLT; process it on the next loop iteration.
+            if (desktop_ok) desktop_handle_key(key);
+            else shell_handle_char(key);
         }
     }
 }
