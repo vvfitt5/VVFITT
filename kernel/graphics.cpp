@@ -124,7 +124,7 @@ extern "C" bool graphics_init(u32 multiboot_info) {
         const u32 size = read_u32(tag + 4);
         if (size < 8u || offset + size > total_size) break;
 
-        if (type == 8u && size >= 32u) {
+        if (type == 8u && size >= 38u) {
             const u64 address = read_u64(tag + 8);
             const u32 pitch = read_u32(tag + 16);
             const u32 width = read_u32(tag + 20);
