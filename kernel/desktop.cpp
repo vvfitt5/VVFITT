@@ -17,7 +17,7 @@ App active_app = APP_HOME;
 Game active_game = GAME_NONE;
 u32 screen_w = 800, screen_h = 600;
 int pointer_x = 400, pointer_y = 300;
-int last_pointer_x = -1, last_pointer_y = -1;
+
 u8 last_buttons = 0;
 u32 last_second = 0;
 bool dirty = true;
@@ -308,7 +308,14 @@ void draw_about() {
     gfx_text(x, y + 340, "EXPERIMENTAL: NOT FOR BARE-METAL INSTALLATION", RED, 1);
 }
 
-void draw_pointer() {
+constexpr int POINTER_WIDTH = 9;
+constexpr int POINTER_HEIGHT = 14;
+u32 pointer_background[POINTER_WIDTH * POINTER_HEIGHT];
+int saved_pointer_x = -1;
+int saved_pointer_y = -1;
+bool pointer_visible = false;
+
+void draw_pointer_shape() {
     const int x = pointer_x, y = pointer_y;
     for (int row = 0; row < 13; ++row) {
         const int span = row < 8 ? row + 1 : (row < 11 ? 8 : 5);
@@ -317,13 +324,38 @@ void draw_pointer() {
     }
 }
 
+void restore_pointer_background() {
+    if (!pointer_visible) return;
+    for (int row = 0; row < POINTER_HEIGHT; ++row) {
+        for (int col = 0; col < POINTER_WIDTH; ++col) {
+            gfx_pixel(saved_pointer_x + col, saved_pointer_y + row,
+                      pointer_background[row * POINTER_WIDTH + col]);
+        }
+    }
+    pointer_visible = false;
+}
+
+void draw_pointer_saved() {
+    saved_pointer_x = pointer_x;
+    saved_pointer_y = pointer_y;
+    for (int row = 0; row < POINTER_HEIGHT; ++row) {
+        for (int col = 0; col < POINTER_WIDTH; ++col) {
+            pointer_background[row * POINTER_WIDTH + col] =
+                gfx_get_pixel(saved_pointer_x + col, saved_pointer_y + row);
+        }
+    }
+    draw_pointer_shape();
+    pointer_visible = true;
+}
+
 void draw_desktop() {
     if (active_app == APP_HOME) draw_home();
     else if (active_app == APP_TERMINAL) draw_terminal();
     else if (active_app == APP_ARCADE) draw_arcade();
     else if (active_app == APP_SYSTEM) draw_system();
     else draw_about();
-    draw_pointer();
+    pointer_visible = false;
+    draw_pointer_saved();
     dirty = false;
 }
 
@@ -471,8 +503,6 @@ extern "C" bool desktop_init(u32 multiboot_info) {
     screen_h = graphics_height();
     pointer_x = static_cast<int>(screen_w / 2u);
     pointer_y = static_cast<int>(screen_h / 2u);
-    last_pointer_x = -1;
-    last_pointer_y = -1;
     last_buttons = 0;
     last_second = 0;
     active_app = APP_HOME;
@@ -518,18 +548,23 @@ extern "C" void desktop_update() {
     if (y < 0) y = 0;
     if (x >= static_cast<int>(screen_w)) x = static_cast<int>(screen_w) - 1;
     if (y >= static_cast<int>(screen_h)) y = static_cast<int>(screen_h) - 1;
+    const bool pointer_moved = x != pointer_x || y != pointer_y;
     pointer_x = x;
     pointer_y = y;
 
     if ((buttons & 1u) && !(last_buttons & 1u)) handle_click(pointer_x, pointer_y);
-    if (pointer_x != last_pointer_x || pointer_y != last_pointer_y) dirty = true;
-    last_pointer_x = pointer_x;
-    last_pointer_y = pointer_y;
     last_buttons = buttons;
 
     const u32 now = tasks_uptime_seconds();
     if (now != last_second) { last_second = now; if (active_app == APP_SYSTEM) dirty = true; }
-    if (dirty) draw_desktop();
+    if (dirty) {
+        // Redraw the application only when its contents change.
+        draw_desktop();
+    } else if (pointer_moved) {
+        // Restore and redraw only the tiny cursor rectangle on mouse movement.
+        restore_pointer_background();
+        draw_pointer_saved();
+    }
 }
 
 extern "C" bool desktop_self_test() {
