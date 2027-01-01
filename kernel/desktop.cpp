@@ -520,8 +520,12 @@ extern "C" void desktop_update() {
     int x = pointer_x, y = pointer_y;
     u8 buttons = 0;
     mouse_get_state(&x, &y, &buttons);
-    if (x < static_cast<int>(screen_w)) pointer_x = x;
-    if (y < static_cast<int>(screen_h)) pointer_y = y;
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    if (x >= static_cast<int>(screen_w)) x = static_cast<int>(screen_w) - 1;
+    if (y >= static_cast<int>(screen_h)) y = static_cast<int>(screen_h) - 1;
+    pointer_x = x;
+    pointer_y = y;
 
     if ((buttons & 1u) && !(last_buttons & 1u)) handle_click(pointer_x, pointer_y);
     if (pointer_x != last_pointer_x || pointer_y != last_pointer_y) dirty = true;
