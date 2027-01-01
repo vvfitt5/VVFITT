@@ -86,3 +86,23 @@ extern "C" bool tasks_self_test() {
            task_table[0].period_ticks == 100 &&
            task_table[1].period_ticks == 10;
 }
+
+
+extern "C" bool tasks_get_info(u32 index, char* name, u32 name_capacity,
+                                u32* period_ticks, u32* run_count) {
+    if (!scheduler_ready || index >= task_total) return false;
+    const KernelTask& task = task_table[index];
+    if (name != nullptr && name_capacity != 0) {
+        u32 i = 0;
+        if (task.name != nullptr) {
+            while (task.name[i] && i + 1 < name_capacity) {
+                name[i] = task.name[i];
+                ++i;
+            }
+        }
+        name[i] = '\0';
+    }
+    if (period_ticks) *period_ticks = task.period_ticks;
+    if (run_count) *run_count = task.run_count;
+    return true;
+}
