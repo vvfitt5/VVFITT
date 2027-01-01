@@ -1,4 +1,4 @@
-/* VVFITT OS: 32-bit Multiboot2 entry point.
+/* VVFITT OS: 32-bit Multiboot2 entry point with framebuffer request.
  * GRUB loads this kernel in 32-bit protected mode.
  */
 .section .multiboot
@@ -8,6 +8,17 @@ mb2_header:
     .long 0
     .long mb2_header_end - mb2_header
     .long -(0xe85250d6 + 0 + (mb2_header_end - mb2_header))
+
+    /* Request a linear 800x600x32 framebuffer from the bootloader. */
+    .short 5
+    .short 0
+    .long 20
+    .long 800
+    .long 600
+    .long 32
+    .balign 8
+
+    /* End tag. */
     .short 0
     .short 0
     .long 8
