@@ -232,6 +232,7 @@ bool load_disk_tables() {
         node.parent = disk.parent;
         node.size = disk.size;
         node.data_lba = disk.data_lba;
+        node.sector_count = disk.sector_count;
         copy_text(node.name, NAME_CAPACITY, disk.name);
         node.data[0] = '\0';
 
@@ -425,6 +426,8 @@ extern "C" bool vfs_write_text(u32 node, const char* text) {
     const u32 old_sectors = nodes[node].sector_count;
     if (length == 0) {
         const u32 old_size = nodes[node].size;
+        char old_data[DATA_CAPACITY];
+        copy_text(old_data, sizeof(old_data), nodes[node].data);
         nodes[node].data_lba = 0;
         nodes[node].sector_count = 0;
         nodes[node].size = 0;
@@ -433,6 +436,7 @@ extern "C" bool vfs_write_text(u32 node, const char* text) {
             nodes[node].data_lba = old_lba;
             nodes[node].sector_count = old_sectors;
             nodes[node].size = old_size;
+            copy_text(nodes[node].data, DATA_CAPACITY, old_data);
             return false;
         }
         for (u32 i = 0; i < old_sectors; ++i) bitmap_set(old_lba + i, false);
