@@ -1,26 +1,80 @@
-// VVFITT OS - fixed-capacity RAM filesystem for the desktop preview.
-// This is an in-memory VFS, not persistent disk storage. A reboot resets it.
+// VVFITT OS - persistent fixed-table filesystem on the primary IDE disk.
+// Disk layout: sector 0 superblock, sectors 1-16 allocation bitmap,
+// sectors 17-32 directory table, remaining sectors hold one-sector text files.
+// This is a small teaching filesystem, not FAT/NTFS/ext4 and has no journal.
 
 #include "vfs.hpp"
+#include "ata.hpp"
 
 using u8 = unsigned char;
+using u16 = unsigned short;
 
 namespace {
-constexpr u32 MAX_NODES = 32;
+constexpr u32 MAX_NODES = 128;
 constexpr u32 NAME_CAPACITY = 24;
-constexpr u32 DATA_CAPACITY = 192;
+constexpr u32 DATA_CAPACITY = 512;
+constexpr u32 BITMAP_START = 1;
+constexpr u32 BITMAP_SECTORS = 16;
+constexpr u32 DIRECTORY_START = 17;
+constexpr u32 DIRECTORY_SECTORS = 16;
+constexpr u32 DATA_START = 33;
+constexpr u32 MAX_MANAGED_SECTORS = 65536;
+
+struct __attribute__((packed)) Superblock {
+    u8 magic[8];
+    u32 version;
+    u32 total_sectors;
+    u32 bitmap_start;
+    u32 bitmap_sectors;
+    u32 directory_start;
+    u32 directory_sectors;
+    u32 data_start;
+    u8 reserved[476];
+};
+
+struct __attribute__((packed)) DiskNode {
+    u8 used;
+    u8 type;
+    u16 parent;
+    char name[NAME_CAPACITY];
+    u32 size;
+    u32 data_lba;
+    u8 reserved[28];
+};
 
 struct Node {
     bool used;
     bool directory;
     u32 parent;
     u32 size;
+    u32 data_lba;
     char name[NAME_CAPACITY];
     char data[DATA_CAPACITY];
 };
 
+static_assert(sizeof(Superblock) == ATA_SECTOR_SIZE, "Superblock must be one sector");
+static_assert(sizeof(DiskNode) == 64, "Directory entries must be 64 bytes");
+static_assert(sizeof(DiskNode) * MAX_NODES == DIRECTORY_SECTORS * ATA_SECTOR_SIZE,
+              "Directory table must fill its reserved sectors");
+
 Node nodes[MAX_NODES];
+DiskNode disk_nodes[MAX_NODES];
+u8 allocation_bitmap[BITMAP_SECTORS * ATA_SECTOR_SIZE];
+u32 total_sectors = 0;
 bool ready = false;
+bool formatted_this_boot = false;
+
+const u8 DISK_MAGIC[8] = {'V','V','F','I','T','T','D','K'};
+
+void copy_text(char* destination, u32 capacity, const char* source) {
+    if (capacity == 0) return;
+    u32 i = 0;
+    if (source) while (source[i] && i + 1 < capacity) {
+        destination[i] = source[i];
+        ++i;
+    }
+    destination[i] = '\0';
+}
 
 bool text_equal(const char* a, const char* b) {
     if (a == nullptr || b == nullptr) return false;
@@ -46,14 +100,167 @@ bool valid_name(const char* name) {
     return true;
 }
 
-void copy_text(char* destination, u32 capacity, const char* source) {
-    if (capacity == 0) return;
-    u32 i = 0;
-    if (source) while (source[i] && i + 1 < capacity) {
-        destination[i] = source[i];
-        ++i;
+bool bitmap_get(u32 lba) {
+    return (allocation_bitmap[lba / 8u] & (1u << (lba % 8u))) != 0;
+}
+
+void bitmap_set(u32 lba, bool used) {
+    const u8 mask = static_cast<u8>(1u << (lba % 8u));
+    u8& byte = allocation_bitmap[lba / 8u];
+    if (used) byte = static_cast<u8>(byte | mask);
+    else byte = static_cast<u8>(byte & static_cast<u8>(~mask));
+}
+
+bool save_bitmap() {
+    for (u32 i = 0; i < BITMAP_SECTORS; ++i) {
+        if (!ata_write_sector(BITMAP_START + i,
+                              allocation_bitmap + i * ATA_SECTOR_SIZE)) return false;
     }
-    destination[i] = '\0';
+    return true;
+}
+
+bool save_directory() {
+    for (u32 i = 0; i < MAX_NODES; ++i) {
+        DiskNode& disk = disk_nodes[i];
+        const Node& node = nodes[i];
+        disk.used = node.used ? 1 : 0;
+        disk.type = node.directory ? 1 : 0;
+        disk.parent = static_cast<u16>(node.parent);
+        copy_text(disk.name, NAME_CAPACITY, node.name);
+        disk.size = node.size;
+        disk.data_lba = node.data_lba;
+    }
+    const u8* bytes = reinterpret_cast<const u8*>(disk_nodes);
+    for (u32 i = 0; i < DIRECTORY_SECTORS; ++i) {
+        if (!ata_write_sector(DIRECTORY_START + i, bytes + i * ATA_SECTOR_SIZE))
+            return false;
+    }
+    return true;
+}
+
+bool blank_sector(const u8* bytes) {
+    for (u32 i = 0; i < ATA_SECTOR_SIZE; ++i)
+        if (bytes[i] != 0) return false;
+    return true;
+}
+
+bool write_superblock() {
+    Superblock block = {};
+    for (u32 i = 0; i < 8; ++i) block.magic[i] = DISK_MAGIC[i];
+    block.version = 1;
+    block.total_sectors = total_sectors;
+    block.bitmap_start = BITMAP_START;
+    block.bitmap_sectors = BITMAP_SECTORS;
+    block.directory_start = DIRECTORY_START;
+    block.directory_sectors = DIRECTORY_SECTORS;
+    block.data_start = DATA_START;
+    return ata_write_sector(0, reinterpret_cast<const u8*>(&block));
+}
+
+bool read_superblock_or_format() {
+    u8 sector[ATA_SECTOR_SIZE];
+    if (!ata_read_sector(0, sector)) return false;
+
+    if (blank_sector(sector)) {
+        total_sectors = ata_sector_count();
+        if (total_sectors > MAX_MANAGED_SECTORS) total_sectors = MAX_MANAGED_SECTORS;
+        if (total_sectors <= DATA_START + 1) return false;
+
+        for (u32 i = 0; i < sizeof(allocation_bitmap); ++i) allocation_bitmap[i] = 0;
+        for (u32 lba = 0; lba < DATA_START; ++lba) bitmap_set(lba, true);
+        for (u32 i = 0; i < MAX_NODES; ++i) {
+            nodes[i] = {};
+            disk_nodes[i] = {};
+        }
+        nodes[0].used = true;
+        nodes[0].directory = true;
+        nodes[0].parent = 0;
+        copy_text(nodes[0].name, NAME_CAPACITY, "ROOT");
+
+        if (!save_bitmap() || !save_directory() || !write_superblock()) return false;
+        formatted_this_boot = true;
+        return true;
+    }
+
+    const Superblock* block = reinterpret_cast<const Superblock*>(sector);
+    for (u32 i = 0; i < 8; ++i)
+        if (block->magic[i] != DISK_MAGIC[i]) return false;
+    if (block->version != 1 ||
+        block->bitmap_start != BITMAP_START ||
+        block->bitmap_sectors != BITMAP_SECTORS ||
+        block->directory_start != DIRECTORY_START ||
+        block->directory_sectors != DIRECTORY_SECTORS ||
+        block->data_start != DATA_START ||
+        block->total_sectors <= DATA_START ||
+        block->total_sectors > MAX_MANAGED_SECTORS ||
+        block->total_sectors > ata_sector_count()) return false;
+
+    total_sectors = block->total_sectors;
+    formatted_this_boot = false;
+    return true;
+}
+
+bool load_disk_tables() {
+    for (u32 i = 0; i < BITMAP_SECTORS; ++i) {
+        if (!ata_read_sector(BITMAP_START + i,
+                             allocation_bitmap + i * ATA_SECTOR_SIZE)) return false;
+    }
+    u8* bytes = reinterpret_cast<u8*>(disk_nodes);
+    for (u32 i = 0; i < DIRECTORY_SECTORS; ++i) {
+        if (!ata_read_sector(DIRECTORY_START + i, bytes + i * ATA_SECTOR_SIZE))
+            return false;
+    }
+
+    for (u32 i = 0; i < MAX_NODES; ++i) {
+        const DiskNode& disk = disk_nodes[i];
+        Node& node = nodes[i];
+        node = {};
+        if (disk.used == 0) continue;
+        if (disk.used != 1 || disk.type > 1 || disk.parent >= MAX_NODES ||
+            disk.size >= DATA_CAPACITY) return false;
+
+        bool terminated = false;
+        for (u32 n = 0; n < NAME_CAPACITY; ++n)
+            if (disk.name[n] == '\0') { terminated = true; break; }
+        if (!terminated) return false;
+
+        node.used = true;
+        node.directory = disk.type == 1;
+        node.parent = disk.parent;
+        node.size = disk.size;
+        node.data_lba = disk.data_lba;
+        copy_text(node.name, NAME_CAPACITY, disk.name);
+        node.data[0] = '\0';
+
+        if (node.directory) {
+            if (node.size != 0 || node.data_lba != 0) return false;
+        } else if (node.data_lba != 0) {
+            if (node.data_lba < DATA_START || node.data_lba >= total_sectors ||
+                !bitmap_get(node.data_lba)) return false;
+            u8 sector[ATA_SECTOR_SIZE];
+            if (!ata_read_sector(node.data_lba, sector)) return false;
+            for (u32 n = 0; n < node.size; ++n) node.data[n] = static_cast<char>(sector[n]);
+            node.data[node.size] = '\0';
+        } else if (node.size != 0) {
+            return false;
+        }
+    }
+
+    if (!nodes[0].used || !nodes[0].directory || nodes[0].parent != 0)
+        return false;
+    for (u32 i = 1; i < MAX_NODES; ++i) {
+        if (nodes[i].used &&
+            (!nodes[nodes[i].parent].used || !nodes[nodes[i].parent].directory))
+            return false;
+    }
+    return true;
+}
+
+u32 allocate_data_sector() {
+    for (u32 lba = DATA_START; lba < total_sectors; ++lba) {
+        if (!bitmap_get(lba)) return lba;
+    }
+    return 0;
 }
 
 u32 allocate_node(u32 parent, const char* name, bool directory) {
@@ -62,66 +269,58 @@ u32 allocate_node(u32 parent, const char* name, bool directory) {
         vfs_find(parent, name) != VFS_INVALID_NODE) return VFS_INVALID_NODE;
 
     u32 slot = VFS_INVALID_NODE;
-    for (u32 i = 1; i < MAX_NODES; ++i) {
+    for (u32 i = 1; i < MAX_NODES; ++i)
         if (!nodes[i].used) { slot = i; break; }
-    }
     if (slot == VFS_INVALID_NODE) return slot;
 
-    Node& node = nodes[slot];
-    node.used = true;
-    node.directory = directory;
-    node.parent = parent;
-    node.size = 0;
-    copy_text(node.name, NAME_CAPACITY, name);
-    node.data[0] = '\0';
+    Node saved = nodes[slot];
+    nodes[slot] = {};
+    nodes[slot].used = true;
+    nodes[slot].directory = directory;
+    nodes[slot].parent = parent;
+    nodes[slot].data_lba = 0;
+    copy_text(nodes[slot].name, NAME_CAPACITY, name);
+    if (!save_directory()) {
+        nodes[slot] = saved;
+        return VFS_INVALID_NODE;
+    }
     return slot;
+}
+
+bool add_default_items() {
+    u32 home = VFS_INVALID_NODE, docs = VFS_INVALID_NODE, system = VFS_INVALID_NODE;
+    u32 file = VFS_INVALID_NODE;
+    if (!vfs_create_directory(0, "HOME", &home) ||
+        !vfs_create_directory(0, "DOCS", &docs) ||
+        !vfs_create_directory(0, "SYSTEM", &system)) return false;
+    if (!vfs_create_file(home, "WELCOME.TXT", &file) ||
+        !vfs_write_text(file, "WELCOME TO VVFITT OS.\nYOUR FILES ARE SAVED ON THE VIRTUAL DISK.")) return false;
+    if (!vfs_create_file(docs, "README.TXT", &file) ||
+        !vfs_write_text(file, "VVFITT OS DISK FILE SYSTEM\nFILES ARE STORED IN VVFITT-DATA.IMG.")) return false;
+    if (!vfs_create_file(home, "NOTES.TXT", &file) ||
+        !vfs_write_text(file, "MY NOTES\nPRESS N TO CREATE A FILE.\nPRESS D TO CREATE A FOLDER.\nPRESS E TO EDIT.")) return false;
+    return true;
 }
 } // namespace
 
 extern "C" bool vfs_init() {
     ready = false;
-    for (u32 i = 0; i < MAX_NODES; ++i) {
-        nodes[i].used = false;
-        nodes[i].directory = false;
-        nodes[i].parent = VFS_INVALID_NODE;
-        nodes[i].size = 0;
-        nodes[i].name[0] = '\0';
-        nodes[i].data[0] = '\0';
-    }
-
-    nodes[0].used = true;
-    nodes[0].directory = true;
-    nodes[0].parent = 0;
-    copy_text(nodes[0].name, NAME_CAPACITY, "ROOT");
+    formatted_this_boot = false;
+    for (u32 i = 0; i < MAX_NODES; ++i) nodes[i] = {};
+    if (!ata_is_ready() || !read_superblock_or_format()) return false;
+    if (!load_disk_tables()) return false;
     ready = true;
-
-    u32 home = VFS_INVALID_NODE, docs = VFS_INVALID_NODE, system = VFS_INVALID_NODE;
-    if (!vfs_create_directory(0, "HOME", &home) ||
-        !vfs_create_directory(0, "DOCS", &docs) ||
-        !vfs_create_directory(0, "SYSTEM", &system)) {
-        ready = false;
-        return false;
-    }
-
-    u32 file = VFS_INVALID_NODE;
-    if (!vfs_create_file(home, "WELCOME.TXT", &file) ||
-        !vfs_write_text(file, "WELCOME TO VVFITT OS.\nYOUR FILES LIVE IN RAM FOR THIS PREVIEW.")) {
-        ready = false;
-        return false;
-    }
-    if (!vfs_create_file(docs, "README.TXT", &file) ||
-        !vfs_write_text(file, "VVFITT OS RAM FILE SYSTEM\nCREATE FILES AND FOLDERS IN THE FILE MANAGER.\nFILES RESET WHEN THE VM REBOOTS.")) {
-        ready = false;
-        return false;
-    }
-    if (!vfs_create_file(home, "NOTES.TXT", &file) ||
-        !vfs_write_text(file, "MY NOTES\nPRESS N TO CREATE A FILE.\nPRESS D TO CREATE A FOLDER.\nPRESS X TO DELETE THE SELECTED ITEM.")) {
+    if (formatted_this_boot && !add_default_items()) {
         ready = false;
         return false;
     }
     return true;
 }
 
+extern "C" bool vfs_is_persistent() { return ready; }
+extern "C" u32 vfs_disk_capacity_mb() {
+    return ready ? (total_sectors / 2048u) : 0;
+}
 extern "C" u32 vfs_root() { return ready ? 0u : VFS_INVALID_NODE; }
 
 extern "C" u32 vfs_parent(u32 node) {
@@ -132,10 +331,9 @@ extern "C" u32 vfs_parent(u32 node) {
 extern "C" u32 vfs_find(u32 parent, const char* name) {
     if (!ready || parent >= MAX_NODES || !nodes[parent].used ||
         !nodes[parent].directory || name == nullptr) return VFS_INVALID_NODE;
-    for (u32 i = 1; i < MAX_NODES; ++i) {
+    for (u32 i = 1; i < MAX_NODES; ++i)
         if (nodes[i].used && nodes[i].parent == parent && text_equal(nodes[i].name, name))
             return i;
-    }
     return VFS_INVALID_NODE;
 }
 
@@ -196,10 +394,61 @@ extern "C" bool vfs_create_file(u32 parent, const char* name, u32* created_node)
 extern "C" bool vfs_write_text(u32 node, const char* text) {
     if (!ready || node >= MAX_NODES || !nodes[node].used ||
         nodes[node].directory || text == nullptr) return false;
+
     u32 length = 0;
     while (text[length] && length + 1 < DATA_CAPACITY) ++length;
-    for (u32 i = 0; i <= length; ++i) nodes[node].data[i] = text[i];
+    if (text[length] != '\0') return false;
+
+    if (length == 0) {
+        const u32 old_lba = nodes[node].data_lba;
+        nodes[node].data_lba = 0;
+        nodes[node].size = 0;
+        nodes[node].data[0] = '\0';
+        if (!save_directory()) return false;
+        if (old_lba != 0) {
+            bitmap_set(old_lba, false);
+            return save_bitmap();
+        }
+        return true;
+    }
+
+    const u32 new_lba = allocate_data_sector();
+    if (new_lba == 0) return false;
+    bitmap_set(new_lba, true);
+    if (!save_bitmap()) {
+        bitmap_set(new_lba, false);
+        return false;
+    }
+
+    u8 sector[ATA_SECTOR_SIZE] = {};
+    for (u32 i = 0; i < length; ++i) sector[i] = static_cast<u8>(text[i]);
+    if (!ata_write_sector(new_lba, sector)) {
+        bitmap_set(new_lba, false);
+        save_bitmap();
+        return false;
+    }
+
+    const u32 old_lba = nodes[node].data_lba;
+    const u32 old_size = nodes[node].size;
+    char old_data[DATA_CAPACITY];
+    copy_text(old_data, sizeof(old_data), nodes[node].data);
+
+    nodes[node].data_lba = new_lba;
     nodes[node].size = length;
+    copy_text(nodes[node].data, DATA_CAPACITY, text);
+    if (!save_directory()) {
+        nodes[node].data_lba = old_lba;
+        nodes[node].size = old_size;
+        copy_text(nodes[node].data, DATA_CAPACITY, old_data);
+        bitmap_set(new_lba, false);
+        save_bitmap();
+        return false;
+    }
+
+    if (old_lba != 0) {
+        bitmap_set(old_lba, false);
+        if (!save_bitmap()) return false;
+    }
     return true;
 }
 
@@ -213,10 +462,18 @@ extern "C" bool vfs_read_text(u32 node, char* output, u32 capacity) {
 extern "C" bool vfs_remove(u32 node) {
     if (!ready || node == 0 || node >= MAX_NODES || !nodes[node].used) return false;
     if (nodes[node].directory && vfs_child_count(node) != 0) return false;
-    nodes[node].used = false;
-    nodes[node].size = 0;
-    nodes[node].name[0] = '\0';
-    nodes[node].data[0] = '\0';
+
+    const u32 old_lba = nodes[node].data_lba;
+    Node old = nodes[node];
+    nodes[node] = {};
+    if (!save_directory()) {
+        nodes[node] = old;
+        return false;
+    }
+    if (old_lba != 0) {
+        bitmap_set(old_lba, false);
+        if (!save_bitmap()) return false;
+    }
     return true;
 }
 
@@ -236,10 +493,10 @@ extern "C" bool vfs_self_test() {
         vfs_remove(directory);
         return false;
     }
-    if (!vfs_write_text(file, "VVFITT RAMFS PASS")) return false;
+    const bool write_ok = vfs_write_text(file, "VVFITT DISKFS PASS");
     char buffer[32] = {};
-    const bool read_ok = vfs_read_text(file, buffer, sizeof(buffer)) &&
-                         text_equal(buffer, "VVFITT RAMFS PASS");
+    const bool read_ok = write_ok && vfs_read_text(file, buffer, sizeof(buffer)) &&
+                         text_equal(buffer, "VVFITT DISKFS PASS");
     const bool file_removed = vfs_remove(file);
     const bool directory_removed = vfs_remove(directory);
     return read_ok && file_removed && directory_removed;
