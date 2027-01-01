@@ -12,7 +12,7 @@ using u16 = unsigned short;
 namespace {
 constexpr u32 MAX_NODES = 128;
 constexpr u32 NAME_CAPACITY = 24;
-constexpr u32 DATA_CAPACITY = 512;
+constexpr u32 DATA_CAPACITY = 4096;
 constexpr u32 BITMAP_START = 1;
 constexpr u32 BITMAP_SECTORS = 16;
 constexpr u32 DIRECTORY_START = 17;
@@ -39,7 +39,8 @@ struct __attribute__((packed)) DiskNode {
     char name[NAME_CAPACITY];
     u32 size;
     u32 data_lba;
-    u8 reserved[28];
+    u32 sector_count;
+    u8 reserved[24];
 };
 
 struct Node {
@@ -48,6 +49,7 @@ struct Node {
     u32 parent;
     u32 size;
     u32 data_lba;
+    u32 sector_count;
     char name[NAME_CAPACITY];
     char data[DATA_CAPACITY];
 };
@@ -129,6 +131,7 @@ bool save_directory() {
         copy_text(disk.name, NAME_CAPACITY, node.name);
         disk.size = node.size;
         disk.data_lba = node.data_lba;
+        disk.sector_count = node.sector_count;
     }
     const u8* bytes = reinterpret_cast<const u8*>(disk_nodes);
     for (u32 i = 0; i < DIRECTORY_SECTORS; ++i) {
@@ -233,15 +236,22 @@ bool load_disk_tables() {
         node.data[0] = '\0';
 
         if (node.directory) {
-            if (node.size != 0 || node.data_lba != 0) return false;
-        } else if (node.data_lba != 0) {
-            if (node.data_lba < DATA_START || node.data_lba >= total_sectors ||
-                !bitmap_get(node.data_lba)) return false;
-            u8 sector[ATA_SECTOR_SIZE];
-            if (!ata_read_sector(node.data_lba, sector)) return false;
-            for (u32 n = 0; n < node.size; ++n) node.data[n] = static_cast<char>(sector[n]);
-            node.data[node.size] = '\0';
+            if (node.size != 0 || node.data_lba != 0 || node.sector_count != 0) return false;
         } else if (node.size != 0) {
+            const u32 needed = (node.size + ATA_SECTOR_SIZE - 1u) / ATA_SECTOR_SIZE;
+            if (node.size >= DATA_CAPACITY || node.sector_count < needed ||
+                node.data_lba < DATA_START ||
+                node.data_lba + node.sector_count > total_sectors) return false;
+            u32 copied = 0;
+            for (u32 part = 0; part < node.sector_count && copied < node.size; ++part) {
+                if (!bitmap_get(node.data_lba + part)) return false;
+                u8 sector[ATA_SECTOR_SIZE];
+                if (!ata_read_sector(node.data_lba + part, sector)) return false;
+                for (u32 n = 0; n < ATA_SECTOR_SIZE && copied < node.size; ++n)
+                    node.data[copied++] = static_cast<char>(sector[n]);
+            }
+            node.data[node.size] = '\0';
+        } else if (node.data_lba != 0 || node.sector_count != 0) {
             return false;
         }
     }
@@ -256,9 +266,18 @@ bool load_disk_tables() {
     return true;
 }
 
-u32 allocate_data_sector() {
+u32 allocate_data_run(u32 required) {
+    if (required == 0 || required > total_sectors - DATA_START) return 0;
+    u32 run_start = 0;
+    u32 run_length = 0;
     for (u32 lba = DATA_START; lba < total_sectors; ++lba) {
-        if (!bitmap_get(lba)) return lba;
+        if (!bitmap_get(lba)) {
+            if (run_length == 0) run_start = lba;
+            ++run_length;
+            if (run_length == required) return run_start;
+        } else {
+            run_length = 0;
+        }
     }
     return 0;
 }
@@ -279,6 +298,7 @@ u32 allocate_node(u32 parent, const char* name, bool directory) {
     nodes[slot].directory = directory;
     nodes[slot].parent = parent;
     nodes[slot].data_lba = 0;
+    nodes[slot].sector_count = 0;
     copy_text(nodes[slot].name, NAME_CAPACITY, name);
     if (!save_directory()) {
         nodes[slot] = saved;
@@ -401,56 +421,70 @@ extern "C" bool vfs_write_text(u32 node, const char* text) {
     while (text[length] && length + 1 < DATA_CAPACITY) ++length;
     if (text[length] != '\0') return false;
 
+    const u32 old_lba = nodes[node].data_lba;
+    const u32 old_sectors = nodes[node].sector_count;
     if (length == 0) {
-        const u32 old_lba = nodes[node].data_lba;
+        const u32 old_size = nodes[node].size;
         nodes[node].data_lba = 0;
+        nodes[node].sector_count = 0;
         nodes[node].size = 0;
         nodes[node].data[0] = '\0';
-        if (!save_directory()) return false;
-        if (old_lba != 0) {
-            bitmap_set(old_lba, false);
-            return save_bitmap();
+        if (!save_directory()) {
+            nodes[node].data_lba = old_lba;
+            nodes[node].sector_count = old_sectors;
+            nodes[node].size = old_size;
+            return false;
         }
-        return true;
+        for (u32 i = 0; i < old_sectors; ++i) bitmap_set(old_lba + i, false);
+        return old_sectors == 0 || save_bitmap();
     }
 
-    const u32 new_lba = allocate_data_sector();
+    const u32 needed = (length + ATA_SECTOR_SIZE - 1u) / ATA_SECTOR_SIZE;
+    const u32 new_lba = allocate_data_run(needed);
     if (new_lba == 0) return false;
-    bitmap_set(new_lba, true);
+    for (u32 i = 0; i < needed; ++i) bitmap_set(new_lba + i, true);
     if (!save_bitmap()) {
-        bitmap_set(new_lba, false);
+        for (u32 i = 0; i < needed; ++i) bitmap_set(new_lba + i, false);
         return false;
     }
 
-    u8 sector[ATA_SECTOR_SIZE] = {};
-    for (u32 i = 0; i < length; ++i) sector[i] = static_cast<u8>(text[i]);
-    if (!ata_write_sector(new_lba, sector)) {
-        bitmap_set(new_lba, false);
+    u32 copied = 0;
+    bool data_ok = true;
+    for (u32 part = 0; part < needed; ++part) {
+        u8 sector[ATA_SECTOR_SIZE] = {};
+        for (u32 i = 0; i < ATA_SECTOR_SIZE && copied < length; ++i)
+            sector[i] = static_cast<u8>(text[copied++]);
+        if (!ata_write_sector(new_lba + part, sector)) {
+            data_ok = false;
+            break;
+        }
+    }
+    if (!data_ok) {
+        for (u32 i = 0; i < needed; ++i) bitmap_set(new_lba + i, false);
         save_bitmap();
         return false;
     }
 
-    const u32 old_lba = nodes[node].data_lba;
     const u32 old_size = nodes[node].size;
     char old_data[DATA_CAPACITY];
     copy_text(old_data, sizeof(old_data), nodes[node].data);
 
     nodes[node].data_lba = new_lba;
+    nodes[node].sector_count = needed;
     nodes[node].size = length;
     copy_text(nodes[node].data, DATA_CAPACITY, text);
     if (!save_directory()) {
         nodes[node].data_lba = old_lba;
+        nodes[node].sector_count = old_sectors;
         nodes[node].size = old_size;
         copy_text(nodes[node].data, DATA_CAPACITY, old_data);
-        bitmap_set(new_lba, false);
+        for (u32 i = 0; i < needed; ++i) bitmap_set(new_lba + i, false);
         save_bitmap();
         return false;
     }
 
-    if (old_lba != 0) {
-        bitmap_set(old_lba, false);
-        if (!save_bitmap()) return false;
-    }
+    for (u32 i = 0; i < old_sectors; ++i) bitmap_set(old_lba + i, false);
+    if (old_sectors != 0 && !save_bitmap()) return false;
     return true;
 }
 
@@ -466,16 +500,15 @@ extern "C" bool vfs_remove(u32 node) {
     if (nodes[node].directory && vfs_child_count(node) != 0) return false;
 
     const u32 old_lba = nodes[node].data_lba;
+    const u32 old_sectors = nodes[node].sector_count;
     Node old = nodes[node];
     nodes[node] = {};
     if (!save_directory()) {
         nodes[node] = old;
         return false;
     }
-    if (old_lba != 0) {
-        bitmap_set(old_lba, false);
-        if (!save_bitmap()) return false;
-    }
+    for (u32 i = 0; i < old_sectors; ++i) bitmap_set(old_lba + i, false);
+    if (old_sectors != 0 && !save_bitmap()) return false;
     return true;
 }
 
