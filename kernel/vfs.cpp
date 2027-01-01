@@ -501,3 +501,16 @@ extern "C" bool vfs_self_test() {
     const bool directory_removed = vfs_remove(directory);
     return read_ok && file_removed && directory_removed;
 }
+
+extern "C" bool vfs_was_formatted_this_boot() {
+    return ready && formatted_this_boot;
+}
+
+extern "C" bool vfs_persistence_test() {
+    if (!ready) return false;
+    const u32 system_dir = vfs_find(vfs_root(), "SYSTEM");
+    if (system_dir == VFS_INVALID_NODE) return false;
+    const u32 marker = vfs_find(system_dir, "PERSIST.OK");
+    if (marker == VFS_INVALID_NODE || vfs_is_directory(marker)) return false;
+    return text_equal(vfs_data(marker), "VVFITT PERSISTENCE TEST");
+}
