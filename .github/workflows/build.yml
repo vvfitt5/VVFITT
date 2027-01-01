@@ -175,8 +175,30 @@ jobs:
           using System.Runtime.InteropServices;
 
           public static class VVFITTWindowTitle {
+              public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+              [DllImport("user32.dll")]
+              private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
+
+              [DllImport("user32.dll")]
+              private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+
+              [DllImport("user32.dll")]
+              private static extern bool IsWindowVisible(IntPtr hWnd);
+
               [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-              public static extern bool SetWindowText(IntPtr hWnd, string text);
+              private static extern bool SetWindowText(IntPtr hWnd, string text);
+
+              public static void SetForProcess(int targetProcessId, string title) {
+                  EnumWindows(delegate(IntPtr hWnd, IntPtr lParam) {
+                      uint ownerProcessId;
+                      GetWindowThreadProcessId(hWnd, out ownerProcessId);
+                      if (ownerProcessId == (uint)targetProcessId && IsWindowVisible(hWnd)) {
+                          SetWindowText(hWnd, title);
+                      }
+                      return true;
+                  }, IntPtr.Zero);
+              }
           }
           '@
 
@@ -196,12 +218,11 @@ jobs:
                   $process.Refresh()
                   if ($process.HasExited) { break }
 
-                  $windowHandle = $process.MainWindowHandle
-                  if ($windowHandle -ne [IntPtr]::Zero) {
-                      [void][VVFITTWindowTitle]::SetWindowText($windowHandle, 'VVFITT OS')
-                  }
+                  # GTK may restore its own "QEMU (...)" caption after input changes.
+                  # Enumerate every visible top-level window owned by this QEMU process.
+                  [VVFITTWindowTitle]::SetForProcess($process.Id, 'VVFITT OS')
 
-                  Start-Sleep -Milliseconds 200
+                  Start-Sleep -Milliseconds 50
               }
 
               $process.WaitForExit()
@@ -232,7 +253,7 @@ jobs:
           - No USB drive and no QEMU installation required
           - The script only boots the included ISO as a virtual CD-ROM.
           - It does not select or write to a physical disk.
-          - A small Windows helper keeps the window caption set to VVFITT OS.
+          - A Windows helper repeatedly sets the actual QEMU window caption to VVFITT OS.
 
           TO EXIT
           Close the VVFITT OS window.
@@ -261,7 +282,8 @@ jobs:
           - Additional upstream library license text is supplied as COPYING.LIB.
 
           The VVFITT launcher and window-title helper are small project scripts.
-          The helper changes only the visible Windows window caption to VVFITT OS;
+          The helper enumerates the QEMU process's visible top-level windows and
+          repeatedly sets the visible Windows window caption to VVFITT OS;
           QEMU remains the underlying virtual-machine engine. The ISO is attached
           as a virtual CD-ROM.
           TXT
