@@ -1,4 +1,4 @@
-# VVFITT OS 0.3 - Desktop Preview
+# VVFITT OS 0.5 - Persistent Disk Preview
 
 ## Platform and boot
 
@@ -20,7 +20,8 @@
 - `kernel/mouse.cpp`: basic PS/2 auxiliary three-byte mouse packet decoder.
 - `kernel/graphics.cpp`: Multiboot2 linear framebuffer discovery, RGB pixel drawing, filled rectangles and a compact 5x7 bitmap font.
 - `kernel/desktop.cpp`: desktop home screen, mouse pointer, window chrome, dock, Terminal, Arcade, System Monitor, About, File Manager and Task Manager apps.
-- `kernel/vfs.cpp` and `kernel/vfs.hpp`: fixed-capacity RAM filesystem with directories, text files, create/read/write/list/delete operations and self-test.
+- `kernel/ata.cpp` and `kernel/ata.hpp`: polled primary-master ATA PIO LBA28 sector driver with IDENTIFY, read, write and cache-flush support.
+- `kernel/vfs.cpp` and `kernel/vfs.hpp`: persistent VVFITT filesystem with a superblock, sector allocation bitmap, 128 directory entries, contiguous multi-sector text-file extents and on-disk readback self-test.
 - `kernel/tasks.cpp`: cooperative scheduler for short kernel services such as uptime and heartbeat; exposes service metadata to Task Manager. This is not process-level multitasking.
 - `kernel/console.cpp`: VGA text console mirrored to COM1 serial; used for boot diagnostics and fallback mode.
 - `kernel/shell.cpp`: text-shell fallback and parser self-test.
@@ -38,9 +39,9 @@
 ### File Manager
 
 - Click a folder once to select it; click it again or press `Enter` to open it.
-- Click a text file to preview its contents; press `E` to edit, type text and press `Enter` to save in RAM. Press `Esc` to cancel editing.
+- Click a text file to preview its contents; press `E` to edit, type text and press `Enter` to save to the virtual disk. Press `Esc` to cancel editing.
 - `N` creates a text file, `D` creates a folder, `X` deletes the selected file or empty folder, and `Backspace` moves to the parent folder.
-- The filesystem uses fixed-capacity RAM storage and resets after reboot.
+- The filesystem is stored on the separate 32 MB virtual IDE disk image and survives QEMU reboots. It supports up to 128 entries and text files up to 4095 bytes. The current desktop editor accepts shorter text.
 - `Esc`: return home from Terminal or cancel the active Arcade game.
 
 ## Terminal commands
@@ -74,11 +75,12 @@ The toy random-number generator is not cryptographically secure.
 
 The **Build VVFITT OS** workflow creates the `VVFITT-OS-Windows-QEMU` artifact only after the ISO boot test passes.
 
-The package contains the tested ISO, a pinned Windows x64 QEMU runtime, `RUN-VVFITT.bat`, and third-party notices. Download and extract the complete ZIP, keep the folder structure, and double-click `RUN-VVFITT.bat`. The launcher starts QEMU in BIOS mode with 128 MB guest RAM and VGA output. It only boots the ISO as a virtual CD-ROM and does not target a physical disk.
+The package contains the tested ISO, a pinned Windows x64 QEMU runtime, `RUN-VVFITT.bat`, and third-party notices. Download and extract the complete ZIP, keep the folder structure, and double-click `RUN-VVFITT.bat`. The launcher starts QEMU in BIOS mode with 128 MB guest RAM and VGA output. It boots from the ISO as a virtual CD-ROM and attaches `%LOCALAPPDATA%\\VVFITT\\VVFITT-DATA.img` as a separate 32 MB IDE disk. The image is reused by later package versions under the same Windows account. It never attaches the host's physical disks.
 
 ## Known limitations - not production-ready
 
-- The current filesystem is RAM-only and resets on reboot; no persistent disk controller or on-disk filesystem driver is implemented.
+- The persistent filesystem is an experimental custom format on the virtual IDE disk: 128 directory entries, contiguous extents, and text files up to 4095 bytes. It has no journaling, crash-recovery, partition table, or FAT/NTFS/ext4 compatibility.
+- ATA PIO supports only the QEMU primary-master IDE disk. No SATA AHCI, NVMe, USB storage, partition manager, or general physical hardware qualification.
 - No network stack, TCP/IP, Wi-Fi, Bluetooth or USB support.
 - No user accounts, permissions model, process isolation or user-space ABI.
 - No paging/virtual memory manager; physical frames are tracked only within the existing allocator limits.
