@@ -1,231 +1,127 @@
-// VVFITT OS - kernel entry point.
+// VVFITT OS - integrated kernel entry point.
 //
-// Freestanding 32-bit x86 C++ kernel loaded by GRUB through Multiboot2.
-// Current milestones: physical frames, IDT, PIT timer, and PS/2 keyboard.
+// This is an early freestanding 32-bit x86 kernel. It combines physical
+// frames, a small heap, IDT/PIC, PIT, PS/2 keyboard, cooperative kernel
+// services, and a VGA/serial command shell.
 
 #include "memory.hpp"
 #include "interrupts.hpp"
 #include "timer.hpp"
 #include "keyboard.hpp"
+#include "console.hpp"
+#include "heap.hpp"
+#include "tasks.hpp"
+#include "shell.hpp"
 
 using u8 = unsigned char;
-using u16 = unsigned short;
 using u32 = unsigned int;
 
 extern "C" u8 __kernel_start;
 extern "C" u8 __kernel_end;
 
 namespace {
-constexpr u32 MULTIBOOT2_BOOT_MAGIC = 0x36d76289;
-constexpr u32 VGA_WIDTH = 80;
-constexpr u32 VGA_HEIGHT = 25;
-constexpr u16 VGA_ATTRIBUTE = 0x0F;
+constexpr u32 MULTIBOOT2_BOOT_MAGIC = 0x36D76289u;
 
-inline void outb(u16 port, u8 value) {
-    __asm__ volatile ("outb %0, %1" : : "a"(value), "Nd"(port));
-}
-
-inline u8 inb(u16 port) {
-    u8 value;
-    __asm__ volatile ("inb %1, %0" : "=a"(value) : "Nd"(port));
-    return value;
-}
-
-void serial_init() {
-    constexpr u16 COM1 = 0x3F8;
-    outb(COM1 + 1, 0x00);
-    outb(COM1 + 3, 0x80);
-    outb(COM1 + 0, 0x03);
-    outb(COM1 + 1, 0x00);
-    outb(COM1 + 3, 0x03);
-    outb(COM1 + 2, 0xC7);
-    outb(COM1 + 4, 0x0B);
-}
-
-void serial_write_char(char ch) {
-    constexpr u16 COM1 = 0x3F8;
-    while ((inb(COM1 + 5) & 0x20) == 0) {
-    }
-    outb(COM1, static_cast<u8>(ch));
-}
-
-void serial_write(const char* text) {
-    if (text == nullptr) return;
-    while (*text != '\0') {
-        if (*text == '\n') serial_write_char('\r');
-        serial_write_char(*text++);
-    }
-}
-
-void serial_write_u32(u32 value) {
-    char digits[11];
-    u32 count = 0;
-    do {
-        digits[count++] = static_cast<char>('0' + (value % 10));
-        value /= 10;
-    } while (value != 0 && count < sizeof(digits));
-    while (count > 0) serial_write_char(digits[--count]);
-}
-
-volatile u16* vga_buffer() {
-    return reinterpret_cast<volatile u16*>(0xB8000);
-}
-
-void clear_screen() {
-    volatile u16* const vga = vga_buffer();
-    for (u32 i = 0; i < VGA_WIDTH * VGA_HEIGHT; ++i) {
-        vga[i] = static_cast<u16>((VGA_ATTRIBUTE << 8) | ' ');
-    }
-}
-
-void write_text(u32 row, u32 column, const char* text) {
-    if (row >= VGA_HEIGHT || column >= VGA_WIDTH || text == nullptr) return;
-    volatile u16* const vga = vga_buffer();
-    u32 index = row * VGA_WIDTH + column;
-    const u32 end = VGA_WIDTH * VGA_HEIGHT;
-    while (*text != '\0' && index < end) {
-        const u16 character = static_cast<unsigned char>(*text);
-        vga[index++] = static_cast<u16>((VGA_ATTRIBUTE << 8) | character);
-        ++text;
-    }
-}
-
-u32 terminal_row = 19;
-u32 terminal_column = 4;
-
-void terminal_put_char(char ch) {
-    volatile u16* const vga = vga_buffer();
-
-    if (ch == '\n') {
-        ++terminal_row;
-        terminal_column = 4;
-    } else if (ch == '\b') {
-        if (terminal_column > 4) {
-            --terminal_column;
-            vga[terminal_row * VGA_WIDTH + terminal_column] =
-                static_cast<u16>((VGA_ATTRIBUTE << 8) | ' ');
-        }
-    } else if (ch >= 32 && ch <= 126) {
-        if (terminal_column >= VGA_WIDTH - 1) {
-            ++terminal_row;
-            terminal_column = 4;
-        }
-        if (terminal_row >= 22) {
-            for (u32 row = 19; row < 22; ++row) {
-                for (u32 column = 4; column < VGA_WIDTH; ++column) {
-                    vga[row * VGA_WIDTH + column] =
-                        static_cast<u16>((VGA_ATTRIBUTE << 8) | ' ');
-                }
-            }
-            terminal_row = 19;
-            terminal_column = 4;
-        }
-        vga[terminal_row * VGA_WIDTH + terminal_column] =
-            static_cast<u16>((VGA_ATTRIBUTE << 8) | static_cast<u8>(ch));
-        ++terminal_column;
-    }
+void report_status(const char* name, bool ok) {
+    console_write(name);
+    console_write(ok ? "PASS\n" : "FAIL\n");
 }
 } // namespace
 
 extern "C" void kernel_main(u32 boot_magic, u32 boot_info_address) {
-    serial_init();
-    serial_write("VVFITT OS: kernel entry reached\n");
-    serial_write("VVFITT OS: COM1 serial output ready\n");
+    console_init();
+    console_write("VVFITT OS: kernel entry reached\n");
+    console_write("VVFITT OS: COM1 serial console ready\n");
 
-    clear_screen();
-    write_text(2, 4, "VVFITT OS");
-    write_text(4, 4, "Independent Operating System");
-    write_text(6, 4, "Kernel: C++ freestanding / x86 32-bit");
-
-    if (boot_magic == MULTIBOOT2_BOOT_MAGIC) {
-        write_text(8, 4, "Boot protocol: Multiboot2 OK");
-        serial_write("VVFITT OS: Multiboot2 boot protocol OK\n");
-    } else {
-        write_text(8, 4, "Boot protocol: invalid magic");
-        serial_write("VVFITT OS: ERROR - invalid boot magic\n");
-    }
-
-    if (boot_magic == MULTIBOOT2_BOOT_MAGIC &&
-        memory_init(boot_info_address,
-                    reinterpret_cast<u32>(&__kernel_start),
-                    reinterpret_cast<u32>(&__kernel_end))) {
-        write_text(11, 4, "Memory manager: initialized");
-        serial_write("VVFITT OS: Memory manager initialized\n");
-        serial_write("VVFITT OS: Free 4 KiB frames: ");
-        serial_write_u32(memory_free_frames());
-        serial_write("\n");
-
-        const u32 test_frame = memory_allocate_frame();
-        if (test_frame != 0) {
-            memory_free_frame(test_frame);
-            write_text(13, 4, "Physical frame allocate/free: PASS");
-            serial_write("VVFITT OS: Frame allocation test passed\n");
-        } else {
-            write_text(13, 4, "Physical frame allocation: FAILED");
-            serial_write("VVFITT OS: ERROR - no free physical frame\n");
+    if (boot_magic != MULTIBOOT2_BOOT_MAGIC) {
+        console_write("VVFITT OS: fatal - invalid Multiboot2 boot magic\n");
+        for (;;) {
+            __asm__ volatile ("cli; hlt");
         }
-    } else {
-        write_text(11, 4, "Memory manager: initialization FAILED");
-        serial_write("VVFITT OS: ERROR - memory manager initialization failed\n");
     }
 
-    const bool idt_ok = interrupts_init() && interrupts_test();
-    if (idt_ok) {
-        write_text(15, 4, "Interrupt system: IDT/PIC test PASS");
-        serial_write("VVFITT OS: Software interrupt test passed\n");
-    } else {
-        write_text(15, 4, "Interrupt system: FAILED");
-        serial_write("VVFITT OS: ERROR - interrupt test failed\n");
+    console_write("VVFITT OS: Multiboot2 boot protocol OK\n");
+
+    const bool memory_ok = memory_init(
+        boot_info_address,
+        reinterpret_cast<u32>(&__kernel_start),
+        reinterpret_cast<u32>(&__kernel_end)
+    );
+    report_status("Physical memory manager: ", memory_ok);
+    if (memory_ok) {
+        console_write("VVFITT OS: free 4 KiB frames: ");
+        console_write_u32(memory_free_frames());
+        console_write("\n");
     }
+
+    const bool heap_ok = heap_init();
+    report_status("Kernel heap (64 KiB): ", heap_ok);
+    const bool heap_test_ok = heap_ok && heap_self_test();
+    report_status("Kernel heap allocate/free/coalesce test: ", heap_test_ok);
+
+    const bool interrupt_ok = interrupts_init() && interrupts_test();
+    report_status("IDT/PIC/software interrupt: ", interrupt_ok);
 
     const bool pit_ok = timer_init();
-    if (pit_ok) {
-        write_text(16, 4, "PIT timer: configured for 100 Hz");
-        serial_write("VVFITT OS: PIT timer configured for 100 Hz\n");
-    } else {
-        write_text(16, 4, "PIT timer: initialization FAILED");
-        serial_write("VVFITT OS: ERROR - PIT timer initialization failed\n");
-    }
+    report_status("PIT timer configuration (100 Hz): ", pit_ok);
 
     const bool keyboard_ok = keyboard_init();
-    if (keyboard_ok) {
-        write_text(17, 4, "PS/2 keyboard: interface enabled");
-        serial_write("VVFITT OS: PS/2 keyboard interface enabled\n");
-    } else {
-        write_text(17, 4, "PS/2 keyboard: initialization FAILED");
-        serial_write("VVFITT OS: ERROR - PS/2 keyboard initialization failed\n");
+    report_status("PS/2 keyboard initialization: ", keyboard_ok);
+    const bool keyboard_test_ok = keyboard_ok && keyboard_test();
+    report_status("Keyboard scan-code translation test: ", keyboard_test_ok);
+
+    const bool tasks_ok = tasks_init() && tasks_self_test();
+    report_status("Cooperative kernel services: ", tasks_ok);
+
+    const bool shell_ok = shell_self_test();
+    report_status("Shell command parser: ", shell_ok);
+
+    if (!(memory_ok && heap_test_ok && interrupt_ok && pit_ok &&
+          keyboard_test_ok && tasks_ok && shell_ok)) {
+        console_write("VVFITT OS: startup self-test failed; interrupts remain disabled\n");
+        for (;;) {
+            __asm__ volatile ("cli; hlt");
+        }
     }
 
-    if (keyboard_ok && keyboard_test()) {
-        serial_write("VVFITT OS: keyboard scan-code decoder test passed\n");
-    } else {
-        serial_write("VVFITT OS: ERROR - keyboard scan-code decoder test failed\n");
+    console_write("VVFITT OS: all startup self-tests passed\n");
+
+    // Enable only the PIT timer and PS/2 keyboard IRQs, after both drivers
+    // and the interrupt dispatcher have been initialized.
+    interrupts_enable_timer_keyboard();
+    interrupts_enable_cpu();
+
+    // Prove that timer interrupts are arriving and cooperative services run.
+    while (timer_get_ticks() < 120) {
+        tasks_run_ready();
+        __asm__ volatile ("hlt");
+    }
+    tasks_run_ready();
+
+    const bool runtime_ok =
+        timer_get_ticks() >= 120 &&
+        tasks_uptime_seconds() >= 1 &&
+        tasks_total_runs() > 0;
+
+    report_status("PIT IRQ and scheduler runtime test: ", runtime_ok);
+    if (!runtime_ok) {
+        console_write("VVFITT OS: runtime self-test failed\n");
+        for (;;) {
+            __asm__ volatile ("cli; hlt");
+        }
     }
 
-    if (idt_ok && pit_ok && keyboard_ok) {
-        write_text(18, 4, "Keyboard test: passed; type below");
-        interrupts_enable_timer_keyboard();
-        interrupts_enable_cpu();
+    console_write("VVFITT OS: interactive kernel environment ready\n");
+    shell_init();
 
-        // Wait for real PIT IRQ0 events before declaring the timer operational.
-        while (timer_get_ticks() < 5) {
+    for (;;) {
+        tasks_run_ready();
+
+        char key = 0;
+        if (keyboard_read_char(&key)) {
+            shell_handle_char(key);
+        } else {
             __asm__ volatile ("hlt");
         }
-        serial_write("VVFITT OS: PIT timer IRQ0 test passed\n");
-
-        for (;;) {
-            char key = 0;
-            if (keyboard_read_char(&key)) {
-                terminal_put_char(key);
-                serial_write("VVFITT OS: keyboard character received\n");
-            } else {
-                __asm__ volatile ("hlt");
-            }
-        }
-    }
-
-    serial_write("VVFITT OS: device initialization incomplete; CPU interrupts remain disabled\n");
-    for (;;) {
-        __asm__ volatile ("hlt");
     }
 }

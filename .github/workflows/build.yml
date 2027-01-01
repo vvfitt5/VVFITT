@@ -18,20 +18,19 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y g++ gcc-multilib grub-pc-bin grub-common xorriso mtools qemu-system-x86
 
-      - name: Compile freestanding kernel
+      - name: Compile complete kernel
         run: |
           mkdir -p build
           COMMON_FLAGS="-m32 -std=c++17 -O2 -Wall -Wextra -Werror -ffreestanding -fno-exceptions -fno-rtti -fno-stack-protector -fno-pie -fno-pic -fno-builtin -fno-threadsafe-statics -fno-use-cxa-atexit -fno-unwind-tables -fno-asynchronous-unwind-tables -mno-mmx -mno-sse -mno-sse2 -mno-80387 -mpreferred-stack-boundary=2 -mincoming-stack-boundary=2"
-          g++ $COMMON_FLAGS -c kernel/main.cpp -o build/main.o
-          g++ $COMMON_FLAGS -c kernel/memory.cpp -o build/memory.o
-          g++ $COMMON_FLAGS -c kernel/interrupts.cpp -o build/interrupts.o
-          g++ $COMMON_FLAGS -c kernel/timer.cpp -o build/timer.o
-          g++ $COMMON_FLAGS -c kernel/keyboard.cpp -o build/keyboard.o
+          for source in main memory interrupts timer keyboard console heap tasks shell; do
+            g++ $COMMON_FLAGS -c "kernel/$source.cpp" -o "build/$source.o"
+          done
           gcc -m32 -ffreestanding -fno-pie -fno-pic -c boot/boot.S -o build/boot.o
           gcc -m32 -ffreestanding -fno-pie -fno-pic -c kernel/interrupts.S -o build/interrupts_stubs.o
           ld -m elf_i386 -T linker.ld -nostdlib -o build/kernel.elf \
             build/boot.o build/interrupts_stubs.o build/main.o build/memory.o \
-            build/interrupts.o build/timer.o build/keyboard.o
+            build/interrupts.o build/timer.o build/keyboard.o build/console.o \
+            build/heap.o build/tasks.o build/shell.o
 
       - name: Validate Multiboot2 kernel
         run: grub-file --is-x86-multiboot2 build/kernel.elf
@@ -43,7 +42,7 @@ jobs:
           cp iso/boot/grub/grub.cfg build/iso/boot/grub/grub.cfg
           grub-mkrescue -o build/VVFITT-OS.iso build/iso
 
-      - name: Boot ISO in QEMU and verify kernel output
+      - name: Boot integrated OS in QEMU
         shell: bash
         run: |
           set +e
@@ -62,25 +61,25 @@ jobs:
           fi
 
           cat build/qemu-serial.log
-          grep -q "VVFITT OS: kernel entry reached" build/qemu-serial.log
-          grep -q "VVFITT OS: Memory manager initialized" build/qemu-serial.log
-          grep -q "VVFITT OS: Frame allocation test passed" build/qemu-serial.log
-          grep -q "VVFITT OS: IDT loaded with 256 gates" build/qemu-serial.log
-          grep -q "VVFITT OS: software interrupt 0x30 handled" build/qemu-serial.log
-          grep -q "VVFITT OS: PIT timer configured for 100 Hz" build/qemu-serial.log
-          grep -q "VVFITT OS: PS/2 keyboard interface enabled" build/qemu-serial.log
-          grep -q "VVFITT OS: keyboard scan-code decoder test passed" build/qemu-serial.log
-          grep -q "VVFITT OS: PIT timer IRQ0 test passed" build/qemu-serial.log
-          echo "VVFITT OS timer and keyboard driver tests passed."
+          grep -q "VVFITT OS: Multiboot2 boot protocol OK" build/qemu-serial.log
+          grep -q "Physical memory manager: PASS" build/qemu-serial.log
+          grep -q "Kernel heap allocate/free/coalesce test: PASS" build/qemu-serial.log
+          grep -q "IDT/PIC/software interrupt: PASS" build/qemu-serial.log
+          grep -q "Keyboard scan-code translation test: PASS" build/qemu-serial.log
+          grep -q "Shell command parser: PASS" build/qemu-serial.log
+          grep -q "PIT IRQ and scheduler runtime test: PASS" build/qemu-serial.log
+          grep -q "VVFITT OS: interactive kernel environment ready" build/qemu-serial.log
+          grep -q "VVFITT OS: shell ready" build/qemu-serial.log
+          echo "VVFITT OS 0.1 integrated kernel test passed."
 
-      - name: Upload ISO artifact
+      - name: Upload bootable ISO
         uses: actions/upload-artifact@v4
         with:
           name: VVFITT-OS-ISO
           path: build/VVFITT-OS.iso
           if-no-files-found: error
 
-      - name: Upload QEMU boot log
+      - name: Upload QEMU diagnostics
         uses: actions/upload-artifact@v4
         with:
           name: VVFITT-OS-QEMU-LOG

@@ -1,18 +1,26 @@
 # VVFITT OS
 
-An independent educational operating-system project built from C, C++ and Assembly.
+VVFITT OS is an educational independent 32-bit x86 operating-system kernel written in C++, C and Assembly.
 
-## Current milestones
+## Current integrated baseline: 0.1.0-dev
 
-1. **Bootable kernel** — Multiboot2 entry, VGA text output and serial diagnostics.
-2. **Physical memory manager** — Multiboot2 memory-map parser and 4 KiB physical frame allocator.
-3. **Interrupt foundation** — 256-entry IDT, PIC remapping, and software interrupt test.
-4. **Basic devices** — PIT timer IRQ0, PS/2 keyboard IRQ1, scan-code translation, and a small keyboard input buffer.
+- Multiboot2 boot path and kernel entry
+- Physical 4 KiB frame allocator
+- Fixed 64 KiB kernel heap with allocation and coalescing
+- 256-entry IDT and remapped/masked legacy PIC
+- PIT timer at approximately 100 Hz
+- PS/2 keyboard scan-code translator and input ring buffer
+- Scrolling VGA/serial console
+- Interactive kernel shell
+- Cooperative scheduler for kernel services
+- QEMU boot and startup self-tests via GitHub Actions
 
-GitHub Actions builds a bootable ISO, starts it in QEMU, and checks the kernel's serial output.
+## Shell
 
-Artifacts:
-- `VVFITT-OS-ISO` — bootable ISO image.
-- `VVFITT-OS-QEMU-LOG` — boot test diagnostics.
+Commands: `help`, `about`, `version`, `clear`, `mem`, `heap`, `uptime`, `tasks`, `echo TEXT`, `selftest`.
 
-See [docs/BUILD.md](docs/BUILD.md) for details and current limitations.
+## Build
+
+Push to `main` or run the **Build VVFITT OS** workflow manually. A successful run uploads `VVFITT-OS-ISO` and `VVFITT-OS-QEMU-LOG`.
+
+See [docs/BUILD.md](docs/BUILD.md) for build details and explicit limitations.
