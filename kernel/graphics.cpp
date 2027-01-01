@@ -42,14 +42,24 @@ u32 pack_rgb(u32 color) {
            channel(b, blue_size, blue_pos);
 }
 
-void pixel_unchecked(int x, int y, u32 color) {
-    const u32 packed = pack_rgb(color);
+void pixel_packed_unchecked(int x, int y, u32 packed) {
     volatile u8* p = framebuffer + static_cast<u32>(y) * fb_pitch +
                      static_cast<u32>(x) * (fb_bpp / 8u);
     p[0] = static_cast<u8>(packed & 0xFFu);
     p[1] = static_cast<u8>((packed >> 8) & 0xFFu);
     p[2] = static_cast<u8>((packed >> 16) & 0xFFu);
     if (fb_bpp == 32) p[3] = static_cast<u8>((packed >> 24) & 0xFFu);
+}
+
+void pixel_unchecked(int x, int y, u32 color) {
+    pixel_packed_unchecked(x, y, pack_rgb(color));
+}
+
+u8 unpack_channel(u32 packed, u8 bits, u8 shift) {
+    if (bits == 0 || bits > 8 || shift >= 32) return 0;
+    const u32 max_value = (1u << bits) - 1u;
+    const u32 value = (packed >> shift) & max_value;
+    return static_cast<u8>(value * 255u / max_value);
 }
 
 // 5x7 uppercase bitmap font: A-Z, 0-9 and common UI punctuation.
@@ -170,10 +180,28 @@ extern "C" void gfx_pixel(int x, int y, u32 color) {
     pixel_unchecked(x, y, color);
 }
 
+extern "C" u32 gfx_get_pixel(int x, int y) {
+    if (!ready || x < 0 || y < 0 ||
+        static_cast<u32>(x) >= fb_width || static_cast<u32>(y) >= fb_height) return 0;
+    const volatile u8* p = framebuffer + static_cast<u32>(y) * fb_pitch +
+                           static_cast<u32>(x) * (fb_bpp / 8u);
+    const u32 packed = static_cast<u32>(p[0]) |
+                       (static_cast<u32>(p[1]) << 8) |
+                       (static_cast<u32>(p[2]) << 16) |
+                       (fb_bpp == 32 ? (static_cast<u32>(p[3]) << 24) : 0u);
+    const u8 r = unpack_channel(packed, red_size, red_pos);
+    const u8 green = unpack_channel(packed, green_size, green_pos);
+    const u8 b = unpack_channel(packed, blue_size, blue_pos);
+    return (static_cast<u32>(r) << 16) |
+           (static_cast<u32>(green) << 8) | static_cast<u32>(b);
+}
+
 extern "C" void gfx_clear(u32 color) {
     if (!ready) return;
+    const u32 packed = pack_rgb(color);
     for (u32 y = 0; y < fb_height; ++y) {
-        for (u32 x = 0; x < fb_width; ++x) pixel_unchecked(static_cast<int>(x), static_cast<int>(y), color);
+        for (u32 x = 0; x < fb_width; ++x)
+            pixel_packed_unchecked(static_cast<int>(x), static_cast<int>(y), packed);
     }
 }
 
@@ -185,8 +213,11 @@ extern "C" void gfx_rect(int x, int y, int width, int height, u32 color) {
     int y1 = y + height;
     if (x1 > static_cast<int>(fb_width)) x1 = static_cast<int>(fb_width);
     if (y1 > static_cast<int>(fb_height)) y1 = static_cast<int>(fb_height);
+    if (x0 >= x1 || y0 >= y1) return;
+    const u32 packed = pack_rgb(color);
     for (int py = y0; py < y1; ++py)
-        for (int px = x0; px < x1; ++px) pixel_unchecked(px, py, color);
+        for (int px = x0; px < x1; ++px)
+            pixel_packed_unchecked(px, py, packed);
 }
 
 extern "C" void gfx_text(int x, int y, const char* text, u32 color, u32 scale) {
