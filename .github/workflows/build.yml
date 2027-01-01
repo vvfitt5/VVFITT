@@ -140,14 +140,17 @@ jobs:
               pause
               exit /b 1
           )
+          if not exist "%ROOT%VVFITT-Window.ps1" (
+              echo ERROR: VVFITT-Window.ps1 was not found.
+              pause
+              exit /b 1
+          )
 
-          echo Starting VVFITT OS Desktop Preview in QEMU...
+          echo Starting VVFITT OS Desktop Preview...
           echo BIOS mode - RAM 128 MB - VGA framebuffer - Software emulation
-          echo Close the QEMU window to stop the virtual machine.
-          pushd "%QEMU_DIR%"
-          qemu-system-x86_64.exe -L "%QEMU_DIR%\share" -machine pc -vga std -accel tcg -m 128M -cdrom "%ISO%" -boot order=d -display gtk -no-reboot -no-shutdown
+          echo The application window title is VVFITT OS.
+          powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%ROOT%VVFITT-Window.ps1"
           set "QEMU_EXIT=%ERRORLEVEL%"
-          popd
 
           if not "%QEMU_EXIT%"=="0" (
               echo.
@@ -158,6 +161,59 @@ jobs:
           endlocal
           BAT
 
+          cat > "$PACKAGE/VVFITT-Window.ps1" <<'PS1'
+          $ErrorActionPreference = 'Stop'
+
+          $root = Split-Path -Parent $MyInvocation.MyCommand.Path
+          $qemuDir = Join-Path $root 'qemu'
+          $qemuExe = Join-Path $qemuDir 'qemu-system-x86_64.exe'
+          $qemuShare = Join-Path $qemuDir 'share'
+          $iso = Join-Path $root 'VVFITT-OS.iso'
+
+          Add-Type -TypeDefinition @'
+          using System;
+          using System.Runtime.InteropServices;
+
+          public static class VVFITTWindowTitle {
+              [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+              public static extern bool SetWindowText(IntPtr hWnd, string text);
+          }
+          '@
+
+          $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+          $startInfo.FileName = $qemuExe
+          $startInfo.WorkingDirectory = $qemuDir
+          $startInfo.UseShellExecute = $false
+          $startInfo.Arguments = '-L "' + $qemuShare + '" -name "VVFITT OS" -machine pc -vga std -accel tcg -m 128M -cdrom "' + $iso + '" -boot order=d -display gtk -no-reboot -no-shutdown'
+
+          $process = [System.Diagnostics.Process]::Start($startInfo)
+          if ($null -eq $process) {
+              throw 'Could not start the VVFITT virtual machine.'
+          }
+
+          try {
+              while ($true) {
+                  $process.Refresh()
+                  if ($process.HasExited) { break }
+
+                  $windowHandle = $process.MainWindowHandle
+                  if ($windowHandle -ne [IntPtr]::Zero) {
+                      [void][VVFITTWindowTitle]::SetWindowText($windowHandle, 'VVFITT OS')
+                  }
+
+                  Start-Sleep -Milliseconds 200
+              }
+
+              $process.WaitForExit()
+              $exitCode = $process.ExitCode
+          }
+          finally {
+              $process.Dispose()
+          }
+
+          exit $exitCode
+          PS1
+
           cat > "$PACKAGE/README-WINDOWS.txt" <<'TXT'
           VVFITT OS - WINDOWS PORTABLE QEMU PACKAGE
 
@@ -166,7 +222,8 @@ jobs:
           2. Keep the qemu folder, VVFITT-OS.iso, and this launcher together.
           3. Double-click RUN-VVFITT.bat.
           4. The VVFITT OS virtual machine opens automatically.
-          5. The graphical VVFITT desktop appears. Use the mouse or T/A/S/I shortcuts. Press Esc to return to the desktop.
+          5. The window title displays VVFITT OS. The graphical desktop appears.
+             Use the mouse or T/A/S/I shortcuts. Press Esc to return Home.
 
           DEFAULTS
           - BIOS boot
@@ -175,9 +232,10 @@ jobs:
           - No USB drive and no QEMU installation required
           - The script only boots the included ISO as a virtual CD-ROM.
           - It does not select or write to a physical disk.
+          - A small Windows helper keeps the window caption set to VVFITT OS.
 
           TO EXIT
-          Close the QEMU virtual-machine window.
+          Close the VVFITT OS window.
 
           IMPORTANT
           This is an experimental educational OS, not a replacement for Windows.
@@ -202,8 +260,10 @@ jobs:
           - The corresponding license text is supplied as COPYING-QEMU-GPL-2.0.txt.
           - Additional upstream library license text is supplied as COPYING.LIB.
 
-          The VVFITT launcher batch file is a small project script that starts
-          the included QEMU executable with the VVFITT OS ISO as a virtual CD-ROM.
+          The VVFITT launcher and window-title helper are small project scripts.
+          The helper changes only the visible Windows window caption to VVFITT OS;
+          QEMU remains the underlying virtual-machine engine. The ISO is attached
+          as a virtual CD-ROM.
           TXT
 
           curl --fail --location --silent --show-error \
@@ -214,6 +274,7 @@ jobs:
 
           test -s "$PACKAGE/VVFITT-OS.iso"
           test -s "$PACKAGE/RUN-VVFITT.bat"
+          test -s "$PACKAGE/VVFITT-Window.ps1"
           test -s "$PACKAGE/qemu/qemu-system-x86_64.exe"
           test -s "$PACKAGE/qemu/share/bios-256k.bin"
 
