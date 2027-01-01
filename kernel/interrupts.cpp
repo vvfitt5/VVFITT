@@ -11,6 +11,10 @@ using u8 = unsigned char;
 using u16 = unsigned short;
 using u32 = unsigned int;
 
+// This symbol is defined by kernel/interrupts.S. Keep it at global scope
+// with C linkage so the linker resolves the exact Assembly symbol name.
+extern "C" void* isr_stub_table[256];
+
 namespace {
 constexpr u32 IDT_ENTRIES = 256;
 constexpr u32 SOFTWARE_TEST_VECTOR = 0x30;
@@ -47,8 +51,6 @@ struct InterruptFrame {
 IdtEntry idt[IDT_ENTRIES];
 volatile u32 software_interrupt_count = 0;
 
-extern "C" void* isr_stub_table[IDT_ENTRIES];
-
 inline void outb(u16 port, u8 value) {
     __asm__ volatile ("outb %0, %1" : : "a"(value), "Nd"(port));
 }
@@ -64,31 +66,26 @@ void io_wait() {
 }
 
 void pic_remap_and_mask() {
-    // Save the original masks, remap master/slave PIC vectors, then mask all
-    // IRQs until handlers are added in a later milestone.
-    const u8 master_mask = inb(0x21);
-    const u8 slave_mask = inb(0xA1);
-    (void)master_mask;
-    (void)slave_mask;
-
+    // Remap master/slave PIC vectors, then mask every hardware IRQ until
+    // device-specific interrupt handlers have been implemented.
     outb(0x20, 0x11); io_wait();
     outb(0xA0, 0x11); io_wait();
-    outb(0x21, 0x20); io_wait(); // Master IRQs: vectors 32..39.
-    outb(0xA1, 0x28); io_wait(); // Slave IRQs: vectors 40..47.
+    outb(0x21, 0x20); io_wait();
+    outb(0xA1, 0x28); io_wait();
     outb(0x21, 0x04); io_wait();
     outb(0xA1, 0x02); io_wait();
     outb(0x21, 0x01); io_wait();
     outb(0xA1, 0x01); io_wait();
 
-    outb(0x21, 0xFF); // Keep all master IRQs masked.
-    outb(0xA1, 0xFF); // Keep all slave IRQs masked.
+    outb(0x21, 0xFF);
+    outb(0xA1, 0xFF);
 }
 
 void set_idt_gate(u32 vector, u32 address, u16 code_selector) {
     idt[vector].offset_low = static_cast<u16>(address & 0xFFFFu);
     idt[vector].selector = code_selector;
     idt[vector].zero = 0;
-    idt[vector].type_attributes = 0x8E; // Present, ring 0, 32-bit interrupt gate.
+    idt[vector].type_attributes = 0x8E;
     idt[vector].offset_high = static_cast<u16>((address >> 16) & 0xFFFFu);
 }
 
@@ -100,9 +97,9 @@ void serial_write(const char* text) {
         while ((inb(COM1 + 5) & 0x20) == 0) {
         }
         if (*text == '\n') {
+            outb(COM1, '\r');
             while ((inb(COM1 + 5) & 0x20) == 0) {
             }
-            outb(COM1, '\r');
         }
         outb(COM1, static_cast<u8>(*text++));
     }
@@ -124,7 +121,6 @@ extern "C" bool interrupts_init() {
         reinterpret_cast<u32>(&idt[0])
     };
 
-    // Load the IDT before changing the PIC configuration.
     __asm__ volatile ("lidt %0" : : "m"(idtr));
     pic_remap_and_mask();
 
@@ -137,7 +133,7 @@ extern "C" void interrupt_dispatch(InterruptFrame* frame) {
     if (frame == nullptr) {
         serial_write("VVFITT OS: ERROR - null interrupt frame\n");
         for (;;) {
-            __asm__ volatile ("hlt");
+            __asm__ volatile ("cli; hlt");
         }
     }
 
@@ -147,8 +143,6 @@ extern "C" void interrupt_dispatch(InterruptFrame* frame) {
         return;
     }
 
-    // A hardware IRQ should never arrive while all PIC lines are masked.
-    // Acknowledge it defensively, then stop: no device handler exists yet.
     if (frame->vector >= 32 && frame->vector <= 47) {
         if (frame->vector >= 40) {
             outb(0xA0, 0x20);
@@ -158,7 +152,7 @@ extern "C" void interrupt_dispatch(InterruptFrame* frame) {
 
     serial_write("VVFITT OS: FATAL - unexpected interrupt or exception\n");
     for (;;) {
-        __asm__ volatile ("hlt");
+        __asm__ volatile ("cli; hlt");
     }
 }
 
