@@ -5,7 +5,6 @@ using u16 = unsigned short;
 
 namespace {
 constexpr u16 DATA = 0x1F0;
-constexpr u16 ERROR_FEATURES = 0x1F1;
 constexpr u16 SECTOR_COUNT = 0x1F2;
 constexpr u16 LBA_LOW = 0x1F3;
 constexpr u16 LBA_MID = 0x1F4;
@@ -92,7 +91,8 @@ extern "C" bool ata_init() {
 
     // Disable ATA device interrupts; commands are completed by polling.
     outb(ALT_STATUS_CONTROL, 0x02);
-    select_lba(0);
+    outb(DRIVE_HEAD, 0xA0); // Primary master for IDENTIFY DEVICE.
+    io_delay();
     outb(SECTOR_COUNT, 0);
     outb(LBA_LOW, 0);
     outb(LBA_MID, 0);
