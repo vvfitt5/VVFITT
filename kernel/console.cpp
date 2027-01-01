@@ -104,6 +104,8 @@ void put_vga(char ch) {
 }
 } // namespace
 
+extern "C" void console_clear();
+
 extern "C" void console_init() {
     serial_init();
     console_clear();
