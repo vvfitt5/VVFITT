@@ -2,7 +2,7 @@
 
 VVFITT OS is an educational independent 32-bit x86 operating-system kernel written in C++, C and Assembly.
 
-## Current integrated baseline: 0.1.0-dev
+## Current milestone: 0.2.0-arcade
 
 - Multiboot2 boot path and kernel entry
 - Physical 4 KiB frame allocator
@@ -13,11 +13,22 @@ VVFITT OS is an educational independent 32-bit x86 operating-system kernel writt
 - Scrolling VGA/serial console
 - Interactive kernel shell
 - Cooperative scheduler for kernel services
+- Built-in VVFITT Arcade: number hunt, dice, coin flip and Matrix screen
+- System status dashboard
 - QEMU boot and startup self-tests via GitHub Actions
 
-## Shell
+## Shell and arcade
 
-Commands: `help`, `about`, `version`, `clear`, `mem`, `heap`, `uptime`, `tasks`, `echo TEXT`, `selftest`.
+Commands: `help`, `arcade`, `guess`, `dice`, `coin`, `matrix`, `status`, `about`, `version`, `clear`, `mem`, `heap`, `uptime`, `tasks`, `echo TEXT`, `selftest`.
+
+### Play
+
+- Type `arcade` to see the built-in game menu.
+- Type `guess` to find a secret number from 1 to 50 in six attempts. Type `quit` to leave.
+- Type `dice` to roll two dice.
+- Type `coin` to flip a coin.
+- Type `matrix` for the retro terminal display.
+- Type `status` for the system dashboard.
 
 ## Build and download
 
@@ -33,7 +44,7 @@ Push to `main` or run the **Build VVFITT OS** workflow manually. A successful ru
 2. Download the `VVFITT-OS-Windows-QEMU` artifact and extract the ZIP.
 3. Keep the extracted folder structure intact.
 4. Double-click `RUN-VVFITT.bat`.
-5. QEMU starts the included ISO using BIOS mode and 128 MB of guest RAM. Click inside the VM and type `help`.
+5. QEMU starts the included ISO using BIOS mode and 128 MB of guest RAM. Click inside the VM and type `help` or `arcade`.
 
 The Windows package uses QEMU software emulation. It does not install VVFITT OS or write to a physical disk. Follow the rules of any shared/public computer and do not bypass security or administrator restrictions.
 
