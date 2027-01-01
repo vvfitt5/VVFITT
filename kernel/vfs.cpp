@@ -297,6 +297,8 @@ bool add_default_items() {
         !vfs_write_text(file, "WELCOME TO VVFITT OS.\nYOUR FILES ARE SAVED ON THE VIRTUAL DISK.")) return false;
     if (!vfs_create_file(docs, "README.TXT", &file) ||
         !vfs_write_text(file, "VVFITT OS DISK FILE SYSTEM\nFILES ARE STORED IN VVFITT-DATA.IMG.")) return false;
+    if (!vfs_create_file(system, "PERSIST.OK", &file) ||
+        !vfs_write_text(file, "VVFITT PERSISTENCE TEST")) return false;
     if (!vfs_create_file(home, "NOTES.TXT", &file) ||
         !vfs_write_text(file, "MY NOTES\nPRESS N TO CREATE A FILE.\nPRESS D TO CREATE A FOLDER.\nPRESS E TO EDIT.")) return false;
     return true;
