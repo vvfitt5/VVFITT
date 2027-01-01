@@ -49,6 +49,8 @@ u32 file_current_dir = 0;
 u32 file_selected_node = VFS_INVALID_NODE;
 char file_message[72] = "RAM STORAGE READY";
 
+void open_app(App app);
+
 void copy_text(char* dst, u32 cap, const char* src) {
     if (cap == 0) return;
     u32 i = 0;
