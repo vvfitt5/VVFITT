@@ -92,6 +92,7 @@ char translate_scancode(u8 code, bool shifted, bool caps) {
     }
 
     switch (code) {
+        case 0x01: return 27; // Escape key for desktop navigation.
         case 0x02: return shifted ? '!' : '1';
         case 0x03: return shifted ? '@' : '2';
         case 0x04: return shifted ? '#' : '3';
