@@ -145,7 +145,7 @@ jobs:
           echo BIOS mode - RAM 128 MB - VGA framebuffer - Software emulation
           echo Close the QEMU window to stop the virtual machine.
           pushd "%QEMU_DIR%"
-          qemu-system-x86_64.exe -L "%QEMU_DIR%\share" -machine pc -accel tcg -m 128M -cdrom "%ISO%" -boot order=d -display gtk -no-reboot -no-shutdown
+          qemu-system-x86_64.exe -L "%QEMU_DIR%\share" -machine pc -vga std -accel tcg -m 128M -cdrom "%ISO%" -boot order=d -display gtk -no-reboot -no-shutdown
           set "QEMU_EXIT=%ERRORLEVEL%"
           popd
 
