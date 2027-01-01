@@ -39,6 +39,38 @@ bool wait_input_buffer_clear() {
     return false;
 }
 
+bool wait_output_buffer_full() {
+    for (u32 timeout = 0; timeout < 100000; ++timeout) {
+        if ((inb(KEYBOARD_STATUS_PORT) & 0x01u) != 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool send_keyboard_command(u8 command) {
+    // PS/2 devices acknowledge commands with 0xFA. Consume that byte here
+    // so it cannot be mistaken for the controller command byte by mouse_init().
+    for (u32 attempt = 0; attempt < 2; ++attempt) {
+        if (!wait_input_buffer_clear()) {
+            return false;
+        }
+        outb(KEYBOARD_DATA_PORT, command);
+        if (!wait_output_buffer_full()) {
+            return false;
+        }
+
+        const u8 response = inb(KEYBOARD_DATA_PORT);
+        if (response == 0xFA) {
+            return true;
+        }
+        if (response != 0xFE) {
+            return false;
+        }
+    }
+    return false;
+}
+
 void enqueue_char(char value) {
     const u32 next = (buffer_head + 1) & BUFFER_MASK;
     if (next == buffer_tail) {
@@ -160,23 +192,19 @@ extern "C" bool keyboard_init() {
         (void)inb(KEYBOARD_DATA_PORT);
     }
 
+    buffer_head = 0;
+    buffer_tail = 0;
+    shift_pressed = false;
+    caps_lock = false;
+
     // Enable the first PS/2 keyboard port.
     if (!wait_input_buffer_clear()) {
         return false;
     }
     outb(KEYBOARD_STATUS_PORT, 0xAE);
 
-    // Ask the keyboard to enable scan-code reporting.
-    if (!wait_input_buffer_clear()) {
-        return false;
-    }
-    outb(KEYBOARD_DATA_PORT, 0xF4);
-
-    buffer_head = 0;
-    buffer_tail = 0;
-    shift_pressed = false;
-    caps_lock = false;
-    return true;
+    // Ask the keyboard to enable scan-code reporting and consume its ACK.
+    return send_keyboard_command(0xF4);
 }
 
 extern "C" void keyboard_interrupt_handler() {
