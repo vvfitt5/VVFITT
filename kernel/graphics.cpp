@@ -2,6 +2,7 @@
 using u8 = unsigned char;
 using u32 = unsigned int;
 using u64 = unsigned long long;
+extern "C" void gfx_clear(u32 color);
 
 namespace {
 volatile u8* framebuffer = nullptr;
