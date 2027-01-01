@@ -4,9 +4,11 @@ using u32 = unsigned int;
 
 constexpr u32 VFS_INVALID_NODE = 0xFFFFFFFFu;
 
-// Small in-memory filesystem for the desktop preview.
-// Contents live in RAM and are reset on reboot until a disk driver is added.
+// Persistent filesystem backed by the VVFITT primary IDE disk.
+// Fixed 128-entry directory table; each text file occupies one 512-byte sector.
 extern "C" bool vfs_init();
+extern "C" bool vfs_is_persistent();
+extern "C" u32 vfs_disk_capacity_mb();
 extern "C" u32 vfs_root();
 extern "C" u32 vfs_parent(u32 node);
 extern "C" u32 vfs_find(u32 parent, const char* name);
