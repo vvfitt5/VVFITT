@@ -19,8 +19,9 @@
 - `kernel/keyboard.cpp`: basic PS/2 set-1 scan-code translation and character ring buffer.
 - `kernel/mouse.cpp`: basic PS/2 auxiliary three-byte mouse packet decoder.
 - `kernel/graphics.cpp`: Multiboot2 linear framebuffer discovery, RGB pixel drawing, filled rectangles and a compact 5x7 bitmap font.
-- `kernel/desktop.cpp`: desktop home screen, mouse pointer, window chrome, dock, Terminal, Arcade, System Monitor and About apps.
-- `kernel/tasks.cpp`: cooperative scheduler for short kernel services such as uptime and heartbeat.
+- `kernel/desktop.cpp`: desktop home screen, mouse pointer, window chrome, dock, Terminal, Arcade, System Monitor, About, File Manager and Task Manager apps.
+- `kernel/vfs.cpp` and `kernel/vfs.hpp`: fixed-capacity RAM filesystem with directories, text files, create/read/write/list/delete operations and self-test.
+- `kernel/tasks.cpp`: cooperative scheduler for short kernel services such as uptime and heartbeat; exposes service metadata to Task Manager. This is not process-level multitasking.
 - `kernel/console.cpp`: VGA text console mirrored to COM1 serial; used for boot diagnostics and fallback mode.
 - `kernel/shell.cpp`: text-shell fallback and parser self-test.
 
@@ -31,6 +32,8 @@
 - `A`: Arcade.
 - `S`: System Monitor.
 - `I`: About.
+- `F`: File Manager.
+- `M`: Task Manager.
 - `Esc`: return home from Terminal or cancel the active Arcade game.
 
 ## Terminal commands
@@ -42,6 +45,8 @@
 - `heap` — free kernel heap bytes.
 - `uptime` — system uptime.
 - `tasks` — cooperative kernel-service counters.
+- `files` — open File Manager.
+- `taskmgr` — open Task Manager.
 - `arcade` — open the arcade app.
 - `dice` — roll two dice.
 - `coin` — flip heads or tails.
@@ -66,11 +71,11 @@ The package contains the tested ISO, a pinned Windows x64 QEMU runtime, `RUN-VVF
 
 ## Known limitations - not production-ready
 
-- No persistent disk controller driver or filesystem.
+- The current filesystem is RAM-only and resets on reboot; no persistent disk controller or on-disk filesystem driver is implemented.
 - No network stack, TCP/IP, Wi-Fi, Bluetooth or USB support.
 - No user accounts, permissions model, process isolation or user-space ABI.
 - No paging/virtual memory manager; physical frames are tracked only within the existing allocator limits.
-- Cooperative kernel services only; no true preemptive task/context switching.
+- Task Manager displays cooperative kernel services only; there is no true process scheduler, stack switching or preemptive task/context switching.
 - No audio stack, graphics acceleration, compositor or hardware-independent GPU driver.
 - GUI apps run in kernel space and are not isolated processes.
 - The PS/2 mouse driver is a small QEMU-oriented implementation; real hardware support has not been qualified.
