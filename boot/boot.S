@@ -11,7 +11,7 @@ mb2_header:
 
     /* Request a linear 800x600x32 framebuffer from the bootloader. */
     .short 5
-    .short 0
+    .short 1
     .long 20
     .long 800
     .long 600
