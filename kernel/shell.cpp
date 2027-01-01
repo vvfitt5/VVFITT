@@ -5,6 +5,7 @@
 #include "heap.hpp"
 #include "timer.hpp"
 #include "tasks.hpp"
+#include "shell.hpp"
 
 using u32 = unsigned int;
 
@@ -227,7 +228,6 @@ void start_guess_game() {
     console_write("\nVVFITT ARCADE: NUMBER HUNT\n");
     console_write("I picked a number from 1 to 50.\n");
     console_write("You have 6 attempts. Type 'quit' to leave.\n");
-    console_write("guess> ");
 }
 
 void handle_guess_line() {
