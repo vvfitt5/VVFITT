@@ -418,7 +418,7 @@ void draw_files() {
         }
     }
     gfx_text(x, win_y() + win_h() - 26, file_message, YELLOW, 1);
-    gfx_text(x + 280, win_y() + win_h() - 26, "N NEW  D FOLDER  X DELETE  BACKSPACE UP", MUTED, 1);
+    gfx_text(x + 280, win_y() + win_h() - 26, "N NEW  D DIR  E EDIT  ENTER SAVE  X DEL  BACKSPACE UP", MUTED, 1);
 }
 
 void draw_tasks() {
@@ -456,6 +456,7 @@ void draw_tasks() {
 }
 
 void file_manager_click(int x, int y) {
+    if (file_editing) return;
     const int base_x = win_x() + 16;
     const int toolbar_y = win_y() + 68;
     if (y >= toolbar_y && y < toolbar_y + 24) {
