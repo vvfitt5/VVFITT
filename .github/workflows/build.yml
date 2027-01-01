@@ -1,0 +1,50 @@
+name: Build VVFITT OS
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++ gcc-multilib grub-pc-bin grub-common xorriso mtools
+
+      - name: Compile freestanding kernel
+        run: |
+          mkdir -p build
+          g++ -m32 -std=c++17 -O2 -Wall -Wextra -Werror \
+            -ffreestanding -fno-exceptions -fno-rtti -fno-stack-protector \
+            -fno-pie -fno-pic -fno-builtin -fno-threadsafe-statics \
+            -fno-use-cxa-atexit -fno-unwind-tables -fno-asynchronous-unwind-tables \
+            -mno-mmx -mno-sse -mno-sse2 -mno-80387 \
+            -c kernel/main.cpp -o build/main.o
+          gcc -m32 -ffreestanding -fno-pie -fno-pic \
+            -c boot/boot.S -o build/boot.o
+          ld -m elf_i386 -T linker.ld -nostdlib \
+            -o build/kernel.elf build/boot.o build/main.o
+
+      - name: Validate Multiboot2 kernel
+        run: grub-file --is-x86-multiboot2 build/kernel.elf
+
+      - name: Create bootable ISO
+        run: |
+          mkdir -p build/iso/boot/grub
+          cp build/kernel.elf build/iso/boot/kernel.elf
+          cp iso/boot/grub/grub.cfg build/iso/boot/grub/grub.cfg
+          grub-mkrescue -o build/VVFITT-OS.iso build/iso
+
+      - name: Upload ISO artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VVFITT-OS-ISO
+          path: build/VVFITT-OS.iso
+          if-no-files-found: error
