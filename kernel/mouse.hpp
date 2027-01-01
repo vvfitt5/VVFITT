@@ -1,4 +1,5 @@
 #pragma once
+using u8 = unsigned char;
 using u32 = unsigned int;
 extern "C" bool mouse_init();
 extern "C" void mouse_interrupt_handler();
