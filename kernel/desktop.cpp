@@ -47,7 +47,7 @@ u32 guess_tries = 0;
 u32 random_state = 0xA53C9E71u;
 u32 file_current_dir = 0;
 u32 file_selected_node = VFS_INVALID_NODE;
-char file_message[72] = "RAM STORAGE READY";
+char file_message[72] = "DISK STORAGE READY";
 bool file_editing = false;
 char file_edit_buffer[192];
 u32 file_edit_length = 0;
@@ -133,7 +133,7 @@ void terminal_execute() {
         terminal_add("MATRIX CLEAR ECHO TEXT");
         terminal_add("Use the dock to switch apps.");
     } else if (equal_text(terminal_input, "about")) {
-        terminal_add("VVFITT OS 0.4 STORAGE PREVIEW");
+        terminal_add("VVFITT OS 0.5 STORAGE PREVIEW");
         terminal_add("32-BIT X86 / MULTIBOOT2 / C++");
     } else if (equal_text(terminal_input, "status")) {
         terminal_add("SYSTEM STATUS");
@@ -154,7 +154,7 @@ void terminal_execute() {
         terminal_add("OPENING VVFITT ARCADE...");
         active_app = APP_ARCADE;
     } else if (equal_text(terminal_input, "files")) {
-        terminal_add("OPENING RAM FILE MANAGER...");
+        terminal_add("OPENING FILE MANAGER...");
         active_app = APP_FILES;
     } else if (equal_text(terminal_input, "taskmgr")) {
         terminal_add("OPENING KERNEL TASK MANAGER...");
@@ -212,7 +212,7 @@ void draw_home() {
         gfx_rect(0, static_cast<int>(y), static_cast<int>(screen_w), 1, 0x15263Du);
     gfx_rect(0, 0, static_cast<int>(screen_w), 38, PANEL_DARK);
     gfx_text(22, 15, "VVFITT OS", ACCENT, 1);
-    gfx_text(142, 15, "DESKTOP 0.4 STORAGE PREVIEW", MUTED, 1);
+    gfx_text(142, 15, "DESKTOP 0.5 PERSISTENT DISK", MUTED, 1);
     gfx_text(static_cast<int>(screen_w) - 178, 15, "SYSTEM ONLINE", ACCENT2, 1);
 
     gfx_text(38, 76, "WELCOME TO VVFITT", WHITE, 2);
@@ -225,14 +225,14 @@ void draw_home() {
     const int top_y = 145, bottom_y = 280;
     draw_card(left, top_y, card_w, card_h, "TERMINAL", "COMMAND CENTER", "T", 0x236A8Bu);
     draw_card(left + card_w + gap, top_y, card_w, card_h, "ARCADE", "BUILT IN GAMES", "A", 0x347B66u);
-    draw_card(left + 2 * (card_w + gap), top_y, card_w, card_h, "FILES", "RAM FILE MANAGER", "F", 0x387A9Au);
+    draw_card(left + 2 * (card_w + gap), top_y, card_w, card_h, "FILES", "FILE MANAGER", "F", 0x387A9Au);
     draw_card(left, bottom_y, card_w, card_h, "SYSTEM", "LIVE MONITOR", "S", 0x6A5B9Au);
     draw_card(left + card_w + gap, bottom_y, card_w, card_h, "TASK MANAGER", "KERNEL SERVICES", "M", 0x8A6940u);
     draw_card(left + 2 * (card_w + gap), bottom_y, card_w, card_h, "ABOUT", "VVFITT PROJECT", "i", 0x536B85u);
 
     gfx_text(38, 420, "QUICK START", ACCENT, 1);
     gfx_text(38, 442, "F FILES   T TERMINAL   A ARCADE   M TASKS   S SYSTEM   I ABOUT", WHITE, 1);
-    gfx_text(38, 462, "RAM FILES RESET WHEN THE VIRTUAL MACHINE REBOOTS", MUTED, 1);
+    gfx_text(38, 462, "FILES PERSIST ACROSS VIRTUAL MACHINE REBOOTS", MUTED, 1);
 
     const int dock_y = static_cast<int>(screen_h) - 50;
     gfx_rect(0, dock_y, static_cast<int>(screen_w), 50, PANEL_DARK);
@@ -244,7 +244,7 @@ void draw_home() {
     gfx_text(310, dock_y + 20, "TASKS", WHITE, 1);
     gfx_text(385, dock_y + 20, "SYSTEM", WHITE, 1);
     gfx_text(480, dock_y + 20, "ABOUT", WHITE, 1);
-    gfx_text(static_cast<int>(screen_w) - 130, dock_y + 20, "VVFITT 0.4", MUTED, 1);
+    gfx_text(static_cast<int>(screen_w) - 130, dock_y + 20, "VVFITT 0.5", MUTED, 1);
 }
 
 void draw_terminal() {
@@ -281,7 +281,7 @@ void draw_arcade() {
 void draw_system() {
     draw_window_shell("SYSTEM MONITOR");
     const int x = win_x() + 24, y = win_y() + 62;
-    gfx_text(x, y, "VVFITT OS 0.4 / LIVE KERNEL TELEMETRY", ACCENT2, 1);
+    gfx_text(x, y, "VVFITT OS 0.5 / LIVE KERNEL TELEMETRY", ACCENT2, 1);
     gfx_rect(x, y + 30, win_w() - 48, 1, BORDER);
     gfx_text(x, y + 52, "ARCHITECTURE", MUTED, 1);
     gfx_text(x + 190, y + 52, "32-BIT X86", WHITE, 1);
@@ -319,13 +319,13 @@ void draw_about() {
     gfx_text(x, y, "VVFITT OS", ACCENT, 3);
     gfx_text(x, y + 70, "INDEPENDENT 32-BIT X86 KERNEL", WHITE, 1);
     gfx_text(x, y + 100, "BUILT WITH C++ C AND X86 ASSEMBLY", MUTED, 1);
-    gfx_text(x, y + 144, "CURRENT MILESTONE: STORAGE PREVIEW 0.4", ACCENT2, 1);
+    gfx_text(x, y + 144, "CURRENT MILESTONE: PERSISTENT DISK 0.5", ACCENT2, 1);
     gfx_text(x, y + 190, "WHAT WORKS", YELLOW, 1);
     gfx_text(x, y + 218, "MULTIBOOT2 BOOT AND FRAMEBUFFER GRAPHICS", WHITE, 1);
     gfx_text(x, y + 244, "KERNEL MEMORY AND HEAP ALLOCATORS", WHITE, 1);
     gfx_text(x, y + 270, "IDT PIC PIT AND PS2 KEYBOARD", WHITE, 1);
     gfx_text(x, y + 296, "DESKTOP TERMINAL ARCADE AND FILE MANAGER", WHITE, 1);
-    gfx_text(x, y + 320, "RAM FILE SYSTEM AND COOPERATIVE TASK MONITOR", WHITE, 1);
+    gfx_text(x, y + 320, "DISK FILE SYSTEM AND COOPERATIVE TASK MONITOR", WHITE, 1);
     gfx_text(x, y + 340, "EXPERIMENTAL: NOT FOR BARE-METAL INSTALLATION", RED, 1);
 }
 
@@ -527,7 +527,7 @@ void file_manager_key(char key) {
             file_edit_buffer[file_edit_length] = '\0';
             const bool saved = vfs_write_text(file_selected_node, file_edit_buffer);
             file_editing = false;
-            copy_text(file_message, sizeof(file_message), saved ? "FILE SAVED IN RAM" : "SAVE FAILED");
+            copy_text(file_message, sizeof(file_message), saved ? "FILE SAVED TO DISK" : "SAVE FAILED");
             dirty = true;
             return;
         }
@@ -643,7 +643,7 @@ void open_app(App app) {
     if (app == APP_FILES) {
         if (file_current_dir == VFS_INVALID_NODE) file_current_dir = vfs_root();
         file_selected_node = VFS_INVALID_NODE;
-        copy_text(file_message, sizeof(file_message), "RAM STORAGE READY");
+        copy_text(file_message, sizeof(file_message), "DISK STORAGE READY");
     }
 }
 
