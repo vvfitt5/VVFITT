@@ -164,12 +164,6 @@ void terminal_execute() {
     terminal_input[0] = '\0';
 }
 
-void draw_button(int x, int y, int w, int h, const char* label, u32 fill, u32 text) {
-    gfx_rect(x, y, w, h, BORDER);
-    gfx_rect(x + 1, y + 1, w - 2, h - 2, fill);
-    gfx_text(x + 12, y + (h - 7) / 2, label, text, 1);
-}
-
 void draw_card(int x, int y, int w, int h, const char* title,
                const char* subtitle, const char* icon, u32 color) {
     gfx_rect(x, y, w, h, BORDER);
@@ -261,7 +255,7 @@ void draw_arcade() {
         gfx_text(x, y + 322, "ENTER A NUMBER FROM 1 TO 50 THEN PRESS ENTER", WHITE, 1);
         gfx_text(x, y + 344, "GUESS:", ACCENT, 1);
         gfx_text(x + 48, y + 344, guess_input, WHITE, 1);
-        gfx_text(x, y + 366, "PRESS ESC TO RETURN TO DESKTOP", MUTED, 1);
+        gfx_text(x, y + 366, "ESC CANCELS THE CURRENT GAME", MUTED, 1);
     }
 }
 
