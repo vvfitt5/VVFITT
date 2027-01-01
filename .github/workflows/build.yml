@@ -68,7 +68,7 @@ jobs:
           grep -q "Keyboard scan-code translation test: PASS" build/qemu-serial.log
           grep -q "Shell command parser: PASS" build/qemu-serial.log
           grep -q "PIT IRQ and scheduler runtime test: PASS" build/qemu-serial.log
-          grep -q "VVFITT OS: interactive kernel environment ready" build/qemu-serial.log
+          grep -q "VVFITT OS: all critical startup self-tests passed" build/qemu-serial.log
           grep -q "Multiboot2 framebuffer desktop: PASS" build/qemu-serial.log
           grep -q "Desktop manager self-test: PASS" build/qemu-serial.log
           grep -q "VVFITT OS: graphical desktop ready" build/qemu-serial.log
