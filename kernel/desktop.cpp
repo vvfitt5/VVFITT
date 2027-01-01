@@ -48,6 +48,9 @@ u32 random_state = 0xA53C9E71u;
 u32 file_current_dir = 0;
 u32 file_selected_node = VFS_INVALID_NODE;
 char file_message[72] = "RAM STORAGE READY";
+bool file_editing = false;
+char file_edit_buffer[192];
+u32 file_edit_length = 0;
 
 void open_app(App app);
 
@@ -130,7 +133,7 @@ void terminal_execute() {
         terminal_add("MATRIX CLEAR ECHO TEXT");
         terminal_add("Use the dock to switch apps.");
     } else if (equal_text(terminal_input, "about")) {
-        terminal_add("VVFITT OS 0.3 DESKTOP PREVIEW");
+        terminal_add("VVFITT OS 0.4 STORAGE PREVIEW");
         terminal_add("32-BIT X86 / MULTIBOOT2 / C++");
     } else if (equal_text(terminal_input, "status")) {
         terminal_add("SYSTEM STATUS");
@@ -278,7 +281,7 @@ void draw_arcade() {
 void draw_system() {
     draw_window_shell("SYSTEM MONITOR");
     const int x = win_x() + 24, y = win_y() + 62;
-    gfx_text(x, y, "VVFITT OS 0.3 / LIVE KERNEL TELEMETRY", ACCENT2, 1);
+    gfx_text(x, y, "VVFITT OS 0.4 / LIVE KERNEL TELEMETRY", ACCENT2, 1);
     gfx_rect(x, y + 30, win_w() - 48, 1, BORDER);
     gfx_text(x, y + 52, "ARCHITECTURE", MUTED, 1);
     gfx_text(x + 190, y + 52, "32-BIT X86", WHITE, 1);
@@ -306,7 +309,7 @@ void draw_system() {
     append_number(tasks, sizeof(tasks), tasks_count());
     gfx_text(x + 190, y + 242, tasks, ACCENT, 1);
     gfx_text(x, y + 292, "STATUS: RUNNING IN QEMU VIRTUAL MACHINE", ACCENT2, 1);
-    gfx_text(x, y + 316, "NO DISK, NETWORK OR USER PROCESS SUPPORT YET", YELLOW, 1);
+    gfx_text(x, y + 316, "RAM FILES RESET AFTER REBOOT", YELLOW, 1);
 }
 
 void draw_about() {
@@ -315,12 +318,13 @@ void draw_about() {
     gfx_text(x, y, "VVFITT OS", ACCENT, 3);
     gfx_text(x, y + 70, "INDEPENDENT 32-BIT X86 KERNEL", WHITE, 1);
     gfx_text(x, y + 100, "BUILT WITH C++ C AND X86 ASSEMBLY", MUTED, 1);
-    gfx_text(x, y + 144, "CURRENT MILESTONE: DESKTOP PREVIEW 0.3", ACCENT2, 1);
+    gfx_text(x, y + 144, "CURRENT MILESTONE: STORAGE PREVIEW 0.4", ACCENT2, 1);
     gfx_text(x, y + 190, "WHAT WORKS", YELLOW, 1);
     gfx_text(x, y + 218, "MULTIBOOT2 BOOT AND FRAMEBUFFER GRAPHICS", WHITE, 1);
     gfx_text(x, y + 244, "KERNEL MEMORY AND HEAP ALLOCATORS", WHITE, 1);
     gfx_text(x, y + 270, "IDT PIC PIT AND PS2 KEYBOARD", WHITE, 1);
-    gfx_text(x, y + 296, "DESKTOP WINDOWS TERMINAL AND ARCADE", WHITE, 1);
+    gfx_text(x, y + 296, "DESKTOP TERMINAL ARCADE AND FILE MANAGER", WHITE, 1);
+    gfx_text(x, y + 320, "RAM FILE SYSTEM AND COOPERATIVE TASK MONITOR", WHITE, 1);
     gfx_text(x, y + 340, "EXPERIMENTAL: NOT FOR BARE-METAL INSTALLATION", RED, 1);
 }
 
@@ -347,6 +351,9 @@ void create_file_item(bool directory) {
             : vfs_create_file(file_current_dir, name, &created);
         if (ok) {
             file_selected_node = created;
+            file_editing = false;
+            file_edit_length = 0;
+            file_edit_buffer[0] = '\0';
             copy_text(file_message, sizeof(file_message), directory ? "FOLDER CREATED" : "FILE CREATED");
             return;
         }
@@ -395,8 +402,10 @@ void draw_files() {
         gfx_text(preview_x + 10, panel_y + 60, vfs_name(file_selected_node), WHITE, 1);
     } else {
         gfx_text(preview_x + 10, panel_y + 32, vfs_name(file_selected_node), WHITE, 1);
-        gfx_text(preview_x + 10, panel_y + 52, "TEXT FILE", MUTED, 1);
-        const char* content = vfs_data(file_selected_node);
+        gfx_text(preview_x + 10, panel_y + 52,
+                 file_editing ? "EDIT MODE - ENTER SAVE / ESC CANCEL" : "TEXT FILE - PRESS E TO EDIT",
+                 file_editing ? YELLOW : MUTED, 1);
+        const char* content = file_editing ? file_edit_buffer : vfs_data(file_selected_node);
         u32 offset = 0;
         for (u32 row = 0; row < 9 && content[offset]; ++row) {
             char line[48] = {};
@@ -454,6 +463,7 @@ void file_manager_click(int x, int y) {
             if (file_current_dir != vfs_root()) {
                 file_current_dir = vfs_parent(file_current_dir);
                 file_selected_node = VFS_INVALID_NODE;
+                file_editing = false;
                 copy_text(file_message, sizeof(file_message), "PARENT FOLDER");
             }
         } else if (x >= base_x + 54 && x < base_x + 132) {
@@ -463,6 +473,7 @@ void file_manager_click(int x, int y) {
         } else if (x >= base_x + 222 && x < base_x + 294) {
             if (file_selected_node != VFS_INVALID_NODE && vfs_remove(file_selected_node)) {
                 file_selected_node = VFS_INVALID_NODE;
+                file_editing = false;
                 copy_text(file_message, sizeof(file_message), "ITEM DELETED");
             } else {
                 copy_text(file_message, sizeof(file_message), "SELECT A FILE OR EMPTY FOLDER");
@@ -481,14 +492,17 @@ void file_manager_click(int x, int y) {
                 if (file_selected_node == node) {
                     file_current_dir = node;
                     file_selected_node = VFS_INVALID_NODE;
+                    file_editing = false;
                     copy_text(file_message, sizeof(file_message), "FOLDER OPENED");
                 } else {
                     file_selected_node = node;
+                    file_editing = false;
                     copy_text(file_message, sizeof(file_message), "FOLDER SELECTED - CLICK AGAIN OR ENTER");
                 }
             } else {
                 file_selected_node = node;
-                copy_text(file_message, sizeof(file_message), "FILE SELECTED - CONTENT PREVIEW");
+                file_editing = false;
+                copy_text(file_message, sizeof(file_message), "FILE SELECTED - PRESS E TO EDIT");
             }
         }
         dirty = true;
@@ -496,10 +510,49 @@ void file_manager_click(int x, int y) {
 }
 
 void file_manager_key(char key) {
+    if (file_editing) {
+        if (key == 27) {
+            file_editing = false;
+            copy_text(file_message, sizeof(file_message), "EDIT CANCELLED");
+            dirty = true;
+            return;
+        }
+        if (key == '\n') {
+            file_edit_buffer[file_edit_length] = '\0';
+            const bool saved = vfs_write_text(file_selected_node, file_edit_buffer);
+            file_editing = false;
+            copy_text(file_message, sizeof(file_message), saved ? "FILE SAVED IN RAM" : "SAVE FAILED");
+            dirty = true;
+            return;
+        }
+        if (key == '\b') {
+            if (file_edit_length) file_edit_buffer[--file_edit_length] = '\0';
+            dirty = true;
+            return;
+        }
+        if (key >= 32 && key <= 126 && file_edit_length + 1 < sizeof(file_edit_buffer)) {
+            file_edit_buffer[file_edit_length++] = key;
+            file_edit_buffer[file_edit_length] = '\0';
+            dirty = true;
+        }
+        return;
+    }
+
     if (key == 27) { open_app(APP_HOME); return; }
-    if (key == '\b') {
+    if (key == 'e' || key == 'E') {
+        if (file_selected_node != VFS_INVALID_NODE && !vfs_is_directory(file_selected_node)) {
+            copy_text(file_edit_buffer, sizeof(file_edit_buffer), vfs_data(file_selected_node));
+            file_edit_length = 0;
+            while (file_edit_buffer[file_edit_length] &&
+                   file_edit_length + 1 < sizeof(file_edit_buffer)) ++file_edit_length;
+            file_editing = true;
+            copy_text(file_message, sizeof(file_message), "EDITING - PRESS ENTER TO SAVE");
+            dirty = true;
+        }
+    } else if (key == '\b') {
         if (file_current_dir != vfs_root()) file_current_dir = vfs_parent(file_current_dir);
         file_selected_node = VFS_INVALID_NODE;
+        file_editing = false;
         dirty = true;
     } else if (key == 'n' || key == 'N') {
         create_file_item(false); dirty = true;
