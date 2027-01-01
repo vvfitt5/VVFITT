@@ -476,9 +476,14 @@ void file_manager_click(int x, int y) {
         const u32 node = vfs_child_at(file_current_dir, row);
         if (node != VFS_INVALID_NODE) {
             if (vfs_is_directory(node)) {
-                file_current_dir = node;
-                file_selected_node = VFS_INVALID_NODE;
-                copy_text(file_message, sizeof(file_message), "FOLDER OPENED");
+                if (file_selected_node == node) {
+                    file_current_dir = node;
+                    file_selected_node = VFS_INVALID_NODE;
+                    copy_text(file_message, sizeof(file_message), "FOLDER OPENED");
+                } else {
+                    file_selected_node = node;
+                    copy_text(file_message, sizeof(file_message), "FOLDER SELECTED - CLICK AGAIN OR ENTER");
+                }
             } else {
                 file_selected_node = node;
                 copy_text(file_message, sizeof(file_message), "FILE SELECTED - CONTENT PREVIEW");
@@ -782,7 +787,10 @@ extern "C" void desktop_update() {
     last_buttons = buttons;
 
     const u32 now = tasks_uptime_seconds();
-    if (now != last_second) { last_second = now; if (active_app == APP_SYSTEM) dirty = true; }
+    if (now != last_second) {
+        last_second = now;
+        if (active_app == APP_SYSTEM || active_app == APP_TASKS) dirty = true;
+    }
     if (dirty) {
         // Redraw the application only when its contents change.
         draw_desktop();
