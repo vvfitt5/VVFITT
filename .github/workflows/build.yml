@@ -78,6 +78,7 @@ jobs:
           name: VVFITT-OS-ISO
           path: build/VVFITT-OS.iso
           if-no-files-found: error
+          retention-days: 30
 
       - name: Upload QEMU diagnostics
         uses: actions/upload-artifact@v4
@@ -85,3 +86,143 @@ jobs:
           name: VVFITT-OS-QEMU-LOG
           path: build/qemu-serial.log
           if-no-files-found: error
+          retention-days: 30
+
+  package-windows:
+    name: Package Windows portable QEMU runner
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the tested VVFITT ISO
+        uses: actions/download-artifact@v4
+        with:
+          name: VVFITT-OS-ISO
+          path: dist
+
+      - name: Fetch pinned Windows QEMU runtime
+        shell: bash
+        env:
+          QEMU_RUNTIME_COMMIT: dc767e7f7d9df644f953d69cb0b914ce6e6d90fc
+        run: |
+          set -euo pipefail
+          git init qemu-upstream
+          git -C qemu-upstream remote add origin https://github.com/GlitchLinux/QEMU-Portable.git
+          git -C qemu-upstream fetch --depth 1 origin "$QEMU_RUNTIME_COMMIT"
+          git -C qemu-upstream checkout --detach FETCH_HEAD
+          test -s qemu-upstream/gui-src/qemu/qemu-system-x86_64.exe
+          test -s qemu-upstream/gui-src/qemu/share/bios-256k.bin
+          mkdir -p dist/VVFITT-OS-Windows/qemu
+          cp -a qemu-upstream/gui-src/qemu/. dist/VVFITT-OS-Windows/qemu/
+
+      - name: Assemble one-click Windows package
+        shell: bash
+        run: |
+          set -euo pipefail
+          PACKAGE="dist/VVFITT-OS-Windows"
+          cp dist/VVFITT-OS.iso "$PACKAGE/VVFITT-OS.iso"
+
+          cat > "$PACKAGE/RUN-VVFITT.bat" <<'BAT'
+          @echo off
+          setlocal
+          set "ROOT=%~dp0"
+          set "QEMU_DIR=%ROOT%qemu"
+          set "ISO=%ROOT%VVFITT-OS.iso"
+
+          if not exist "%QEMU_DIR%\qemu-system-x86_64.exe" (
+              echo ERROR: Missing QEMU runtime. Keep the qemu folder beside this file.
+              pause
+              exit /b 1
+          )
+          if not exist "%ISO%" (
+              echo ERROR: VVFITT-OS.iso was not found.
+              pause
+              exit /b 1
+          )
+
+          echo Starting VVFITT OS in QEMU...
+          echo BIOS mode | RAM 128 MB | Software emulation
+          echo Close the QEMU window to stop the virtual machine.
+          pushd "%QEMU_DIR%"
+          qemu-system-x86_64.exe -L "%QEMU_DIR%\share" -machine pc -accel tcg -m 128M -cdrom "%ISO%" -boot order=d -display gtk -no-reboot -no-shutdown
+          set "QEMU_EXIT=%ERRORLEVEL%"
+          popd
+
+          if not "%QEMU_EXIT%"=="0" (
+              echo.
+              echo QEMU exited with code %QEMU_EXIT%.
+              echo Check that Windows supports this x64 QEMU package.
+              pause
+          )
+          endlocal
+          BAT
+
+          cat > "$PACKAGE/README-WINDOWS.txt" <<'TXT'
+          VVFITT OS - WINDOWS PORTABLE QEMU PACKAGE
+
+          START
+          1. Extract the ENTIRE ZIP file into one folder.
+          2. Keep the qemu folder, VVFITT-OS.iso, and this launcher together.
+          3. Double-click RUN-VVFITT.bat.
+          4. The VVFITT OS virtual machine opens automatically.
+          5. Click inside the virtual machine and type: help
+
+          DEFAULTS
+          - BIOS boot
+          - 128 MB guest RAM
+          - QEMU software emulation (TCG)
+          - No USB drive and no QEMU installation required
+          - The script only boots the included ISO as a virtual CD-ROM.
+          - It does not select or write to a physical disk.
+
+          TO EXIT
+          Close the QEMU virtual-machine window.
+
+          IMPORTANT
+          This is an experimental educational OS, not a replacement for Windows.
+          Run it only in QEMU. Do not install it to a computer's physical drive.
+          On a shared/public computer, follow the venue's software rules. Do not
+          bypass Windows security warnings or administrator restrictions.
+
+          This package is for x64 Windows. Keep the folder structure unchanged.
+          TXT
+
+          cat > "$PACKAGE/THIRD-PARTY-NOTICES.txt" <<'TXT'
+          THIRD-PARTY COMPONENTS
+
+          QEMU Windows runtime
+          - Project: QEMU Portable by GlitchLinux
+          - Source: https://github.com/GlitchLinux/QEMU-Portable
+          - Pinned source commit: dc767e7f7d9df644f953d69cb0b914ce6e6d90fc
+          - Included runtime reports QEMU version 11.1.0.
+          - This package includes the QEMU runtime files from gui-src/qemu.
+            It does not include or modify the upstream QEMU Portable GUI launcher.
+          - QEMU is licensed under GNU General Public License version 2.
+          - The corresponding license text is supplied as COPYING-QEMU-GPL-2.0.txt.
+          - Additional upstream library license text is supplied as COPYING.LIB.
+
+          The VVFITT launcher batch file is a small project script that starts
+          the included QEMU executable with the VVFITT OS ISO as a virtual CD-ROM.
+          TXT
+
+          curl --fail --location --silent --show-error \
+            https://raw.githubusercontent.com/qemu/qemu/v11.1.0/COPYING \
+            -o "$PACKAGE/COPYING-QEMU-GPL-2.0.txt"
+          cp qemu-upstream/gui-src/qemu/COPYING.LIB "$PACKAGE/COPYING.LIB"
+          cp qemu-upstream/gui-src/qemu/README.rst "$PACKAGE/QEMU-WINDOWS-README.rst"
+
+          test -s "$PACKAGE/VVFITT-OS.iso"
+          test -s "$PACKAGE/RUN-VVFITT.bat"
+          test -s "$PACKAGE/qemu/qemu-system-x86_64.exe"
+          test -s "$PACKAGE/qemu/share/bios-256k.bin"
+
+          (cd dist && zip -qr -9 ../VVFITT-OS-Windows-QEMU.zip VVFITT-OS-Windows)
+          unzip -t VVFITT-OS-Windows-QEMU.zip
+          sha256sum VVFITT-OS-Windows-QEMU.zip
+
+      - name: Upload one-click Windows package
+        uses: actions/upload-artifact@v4
+        with:
+          name: VVFITT-OS-Windows-QEMU
+          path: VVFITT-OS-Windows-QEMU.zip
+          if-no-files-found: error
+          retention-days: 30
