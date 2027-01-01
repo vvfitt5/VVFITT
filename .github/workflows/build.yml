@@ -140,7 +140,7 @@ jobs:
           )
 
           echo Starting VVFITT OS in QEMU...
-          echo BIOS mode | RAM 128 MB | Software emulation
+          echo BIOS mode - RAM 128 MB - Software emulation
           echo Close the QEMU window to stop the virtual machine.
           pushd "%QEMU_DIR%"
           qemu-system-x86_64.exe -L "%QEMU_DIR%\share" -machine pc -accel tcg -m 128M -cdrom "%ISO%" -boot order=d -display gtk -no-reboot -no-shutdown
@@ -215,14 +215,14 @@ jobs:
           test -s "$PACKAGE/qemu/qemu-system-x86_64.exe"
           test -s "$PACKAGE/qemu/share/bios-256k.bin"
 
-          (cd dist && zip -qr -9 ../VVFITT-OS-Windows-QEMU.zip VVFITT-OS-Windows)
-          unzip -t VVFITT-OS-Windows-QEMU.zip
-          sha256sum VVFITT-OS-Windows-QEMU.zip
+          echo "Windows package size:"
+          du -sh "$PACKAGE"
+          find "$PACKAGE" -maxdepth 2 -type f | sort
 
       - name: Upload one-click Windows package
         uses: actions/upload-artifact@v4
         with:
           name: VVFITT-OS-Windows-QEMU
-          path: VVFITT-OS-Windows-QEMU.zip
+          path: dist/VVFITT-OS-Windows/
           if-no-files-found: error
           retention-days: 30
