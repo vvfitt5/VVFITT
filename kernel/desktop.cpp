@@ -309,7 +309,8 @@ void draw_system() {
     append_number(tasks, sizeof(tasks), tasks_count());
     gfx_text(x + 190, y + 242, tasks, ACCENT, 1);
     gfx_text(x, y + 292, "STATUS: RUNNING IN QEMU VIRTUAL MACHINE", ACCENT2, 1);
-    gfx_text(x, y + 316, "RAM FILES RESET AFTER REBOOT", YELLOW, 1);
+    gfx_text(x, y + 316, "PERSISTENT IDE DISK STORAGE ONLINE", ACCENT2, 1);
+    gfx_text(x, y + 340, "FILES SAVED ON THE VIRTUAL DISK", MUTED, 1);
 }
 
 void draw_about() {
@@ -366,7 +367,11 @@ void draw_files() {
     const int x = win_x() + 16, y = win_y() + 48;
     gfx_text(x, y, "LOCATION:", MUTED, 1);
     gfx_text(x + 66, y, vfs_name(file_current_dir), ACCENT, 1);
-    gfx_text(x + 220, y, "RAM ONLY / NOT SAVED AFTER REBOOT", YELLOW, 1);
+    gfx_text(x + 220, y, "PERSISTENT IDE DISK", ACCENT2, 1);
+    char disk_mb[16] = {};
+    append_number(disk_mb, sizeof(disk_mb), vfs_disk_capacity_mb());
+    gfx_text(x + 360, y, disk_mb, WHITE, 1);
+    gfx_text(x + 390, y, "MB", MUTED, 1);
 
     const int toolbar_y = y + 20;
     draw_small_button(x, toolbar_y, 48, "UP", 0x294563u);
@@ -418,7 +423,7 @@ void draw_files() {
         }
     }
     gfx_text(x, win_y() + win_h() - 26, file_message, YELLOW, 1);
-    gfx_text(x + 280, win_y() + win_h() - 26, "N NEW  D DIR  E EDIT  ENTER SAVE  X DEL  BACKSPACE UP", MUTED, 1);
+    gfx_text(x + 280, win_y() + win_h() - 26, "N NEW D DIR E EDIT ENTER SAVE X DEL BACKSPACE UP", MUTED, 1);
 }
 
 void draw_tasks() {
